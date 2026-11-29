@@ -11,7 +11,7 @@ export interface GenerateItineraryInput extends TripCreateInput {
 
 export async function generateItinerary(input: GenerateItineraryInput): Promise<Day[]> {
   const model = genAI.getGenerativeModel({
-    model: "gemini-1.5-flash",
+    model: "gemini-3.8-flash",
     generationConfig: {
       responseMimeType: "application/json",
       temperature: 0.7,
