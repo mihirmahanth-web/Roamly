@@ -1,0 +1,121 @@
+// Prisma schema for Roamly
+// Run: pnpm db:push to push to Supabase
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String?
+  passwordHash String?
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  trips        Trip[]
+
+  @@map("users")
+}
+
+model Trip {
+  id          String   @id @default(uuid())
+  userId      String?
+  shareToken  String   @unique @default(uuid())
+  title       String
+  origin      String
+  originLat   Float?
+  originLng   Float?
+  destination String
+  destLat     Float?
+  destLng     Float?
+  startDate   DateTime
+  endDate     DateTime
+  budget      Float
+  currency    String   @default("USD")
+  numTravelers Int     @default(1)
+  preferences Json     @default("{}")
+  status      String   @default("draft") // draft | generated | saved
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  days          Day[]
+  costBreakdown CostBreakdown?
+
+  @@index([userId])
+  @@index([shareToken])
+  @@map("trips")
+}
+
+model Day {
+  id         String     @id @default(uuid())
+  tripId     String
+  dayNumber  Int
+  date       DateTime
+  notes      String?
+  activities Activity[]
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+  @@map("days")
+}
+
+model Activity {
+  id               String   @id @default(uuid())
+  dayId            String
+  name             String
+  type             String   // attraction | restaurant | hotel | transport | other
+  description      String?
+  address          String?
+  lat              Float?
+  lng              Float?
+  startTime        String?  // "09:00"
+  endTime          String?  // "11:00"
+  durationMins     Int?
+  cost             Float?
+  actualCost       Float?
+  costCurrency     String   @default("USD")
+  costStatus       String   @default("estimated") // live | estimated | unavailable
+  costSource       String?
+  lastUpdated      DateTime @default(now())
+  openingHours     Json?    // { mon: "09:00-18:00", ... }
+  hasConflict      Boolean  @default(false)
+  conflictMessage  String?
+  isPinned         Boolean  @default(false)
+  externalUrl      String?
+  imageUrl         String?
+  rating           Float?
+  sortOrder        Int      @default(0)
+  notes            String?
+
+  day Day @relation(fields: [dayId], references: [id], onDelete: Cascade)
+
+  @@index([dayId])
+  @@map("activities")
+}
+
+model CostBreakdown {
+  id             String   @id @default(uuid())
+  tripId         String   @unique
+  transport      Float    @default(0)
+  accommodation  Float    @default(0)
+  localTravel    Float    @default(0)
+  sightseeing    Float    @default(0)
+  food           Float    @default(0)
+  contingency    Float    @default(0)
+  total          Float    @default(0)
+  currency       String   @default("USD")
+  calculatedAt   DateTime @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@map("cost_breakdowns")
+}

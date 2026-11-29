@@ -1,0 +1,226 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { detectConflicts, optimiseDayOrder } from "../lib/scheduling/optimizer.ts";
+import { calculateCostBreakdown } from "../lib/cost/calculator.ts";
+import {
+  hashPassword,
+  verifyPassword,
+  signSessionToken,
+  verifySessionToken,
+} from "../lib/auth/crypto.ts";
+import { checkRateLimit } from "../lib/auth/rate-limit.ts";
+import { extractJsonObject, validateAndMergeAssistantDays } from "../lib/ai/validate.ts";
+import { optimiseForBudget } from "../lib/cost/budget-optimiser.ts";
+import type { Activity, Day, Trip } from "../types/index.ts";
+
+function makeActivity(overrides: Partial<Activity>): Activity {
+  return {
+    id: "act-1",
+    dayId: "day-1",
+    name: "Test Activity",
+    type: "attraction",
+    costCurrency: "USD",
+    costStatus: "estimated",
+    lastUpdated: "2026-11-29T00:00:00.000Z",
+    hasConflict: false,
+    isPinned: false,
+    sortOrder: 0,
+    durationMins: 60,
+    ...overrides,
+  };
+}
+
+test("detectConflicts flags overlapping times and closed opening hours", () => {
+  // 2026-11-30 is Monday (mon)
+  const acts: Activity[] = [
+    makeActivity({
+      id: "a1",
+      name: "Morning Museum",
+      startTime: "09:00",
+      endTime: "11:00",
+      openingHours: { mon: "closed" },
+    }),
+    makeActivity({
+      id: "a2",
+      name: "Overlapping Cafe",
+      startTime: "10:30",
+      endTime: "11:30",
+    }),
+    makeActivity({
+      id: "a3",
+      name: "Late Gallery",
+      startTime: "17:30",
+      endTime: "19:00",
+      openingHours: { mon: "09:00-18:00" },
+    }),
+  ];
+
+  const checked = detectConflicts(acts, "2026-11-30T00:00:00.000Z");
+  assert.equal(checked[0].hasConflict, true);
+  assert.match(checked[0].conflictMessage || "", /Closed on MON/);
+
+  assert.equal(checked[1].hasConflict, true);
+  assert.match(checked[1].conflictMessage || "", /before previous ends/);
+
+  assert.equal(checked[2].hasConflict, true);
+  assert.match(checked[2].conflictMessage || "", /after closing/);
+});
+
+test("optimiseDayOrder preserves pinned activities in their exact slot", async () => {
+  const day: Day = {
+    id: "day-1",
+    tripId: "trip-1",
+    dayNumber: 1,
+    date: "2026-12-01T00:00:00.000Z",
+    activities: [
+      makeActivity({ id: "a1", name: "Start", lat: 48.8566, lng: 2.3522 }),
+      makeActivity({
+        id: "a2",
+        name: "Pinned Lunch",
+        type: "restaurant",
+        isPinned: true,
+        startTime: "12:30",
+        endTime: "13:30",
+        lat: 48.86,
+        lng: 2.34,
+      }),
+      makeActivity({ id: "a3", name: "Far Stop", lat: 48.89, lng: 2.4 }),
+      makeActivity({ id: "a4", name: "Near Stop", lat: 48.857, lng: 2.353 }),
+    ],
+  };
+
+  const result = await optimiseDayOrder(day);
+  assert.equal(result.length, 4);
+  assert.equal(result[1].id, "a2");
+  assert.equal(result[1].isPinned, true);
+  assert.equal(result[1].startTime, "12:30");
+});
+
+test("calculateCostBreakdown computes categories and 10% contingency", () => {
+  const days: Day[] = [
+    {
+      id: "d1",
+      tripId: "t1",
+      dayNumber: 1,
+      date: "2026-12-01T00:00:00.000Z",
+      activities: [
+        makeActivity({ id: "1", type: "attraction", cost: 30 }),
+        makeActivity({ id: "2", type: "restaurant", cost: 40 }),
+      ],
+    },
+  ];
+
+  const breakdown = calculateCostBreakdown(days, {
+    budget: 2000,
+    currency: "USD",
+    numTravelers: 2,
+    preferences: { travelStyle: "moderate", accommodationType: "hotel" } as never,
+  });
+
+  assert.equal(breakdown.sightseeing, 60);
+  assert.ok(breakdown.total > breakdown.sightseeing);
+  const subtotal =
+    breakdown.transport +
+    breakdown.accommodation +
+    breakdown.localTravel +
+    breakdown.sightseeing +
+    breakdown.food;
+  assert.equal(breakdown.contingency, Math.round(subtotal * 0.1));
+  assert.equal(breakdown.total, subtotal + breakdown.contingency);
+});
+
+test("password hashing and HMAC session tokens round-trip", () => {
+  const hash = hashPassword("SuperSecret123!");
+  assert.equal(verifyPassword("SuperSecret123!", hash), true);
+  assert.equal(verifyPassword("WrongPassword", hash), false);
+
+  const token = signSessionToken({
+    userId: "user-123",
+    email: "test@example.com",
+    name: "Test",
+  });
+  const decoded = verifySessionToken(token);
+  assert.deepEqual(decoded, {
+    userId: "user-123",
+    email: "test@example.com",
+    name: "Test",
+  });
+  assert.equal(verifySessionToken(`${token}tampered`), null);
+});
+
+test("checkRateLimit blocks after maxAttempts", () => {
+  const key = `test-key-${Date.now()}`;
+  assert.equal(checkRateLimit(key, 2, 60_000).allowed, true);
+  assert.equal(checkRateLimit(key, 2, 60_000).allowed, true);
+  const blocked = checkRateLimit(key, 2, 60_000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSecs >= 1);
+});
+
+test("extractJsonObject strips markdown fences and validateAndMergeAssistantDays preserves pinned items", () => {
+  const parsed = extractJsonObject("```json\n{\"ok\":true}\n```") as { ok: boolean };
+  assert.equal(parsed.ok, true);
+
+  const origDays: Day[] = [
+    {
+      id: "d1",
+      tripId: "t1",
+      dayNumber: 1,
+      date: "2026-12-01T00:00:00.000Z",
+      activities: [
+        makeActivity({ id: "pinned-1", name: "Must Keep", isPinned: true }),
+        makeActivity({ id: "a2", name: "Old Stop", isPinned: false }),
+      ],
+    },
+  ];
+
+  const merged = validateAndMergeAssistantDays(origDays, [
+    { activities: [{ id: "a3", name: "New Stop", type: "invalid-type", cost: -5 }] },
+  ]);
+  assert.equal(merged[0].activities.length, 2);
+  assert.equal(merged[0].activities[0].id, "pinned-1");
+  assert.equal(merged[0].activities[1].type, "attraction");
+  assert.equal(merged[0].activities[1].cost, 0);
+});
+
+test("optimiseForBudget suggests cheaper tiers when trip exceeds target budget", () => {
+  const trip: Trip = {
+    id: "t1",
+    shareToken: "tok",
+    title: "Luxury Paris",
+    origin: "London",
+    destination: "Paris",
+    startDate: "2026-12-01",
+    endDate: "2026-12-03",
+    budget: 500,
+    currency: "USD",
+    numTravelers: 2,
+    status: "generated",
+    createdAt: "2026-11-29T00:00:00.000Z",
+    updatedAt: "2026-11-29T00:00:00.000Z",
+    preferences: {
+      interests: [],
+      travelStyle: "luxury",
+      activityPace: "moderate",
+      foodPreferences: [],
+      accommodationType: "resort",
+      preferredTransport: "taxi",
+      accessibilityNeeds: [],
+      sightseeingDuration: "full-day",
+    },
+    days: [
+      {
+        id: "d1",
+        tripId: "t1",
+        dayNumber: 1,
+        date: "2026-12-01T00:00:00.000Z",
+        activities: [makeActivity({ id: "a1", cost: 50 })],
+      },
+    ],
+  };
+
+  const res = optimiseForBudget(trip, 500);
+  assert.ok(res.suggestions.length >= 2);
+  assert.ok(res.newTotal < res.previousTotal);
+  assert.equal(res.updatedPreferences.preferredTransport, "public");
+});

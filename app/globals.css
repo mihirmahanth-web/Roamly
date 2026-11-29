@@ -1,0 +1,123 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --sand: #F5ECD7;
+  --coral: #E8694A;
+  --teal: #2A9D8F;
+  --ocean: #264653;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background: #fafaf8;
+  color: #264653;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-family: 'Playfair Display', Georgia, serif;
+}
+
+/* Leaflet map overrides */
+.leaflet-container {
+  font-family: 'Inter', system-ui, sans-serif;
+  border-radius: 0.75rem;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 0.75rem;
+  box-shadow: 0 10px 25px rgba(38, 70, 83, 0.15);
+}
+
+.leaflet-popup-tip {
+  background: white;
+}
+
+/* Custom marker styles */
+.custom-marker {
+  background: none;
+  border: none;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f5ecd7;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d4a24e;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #e8694a;
+}
+
+/* Status badge styles */
+.status-live {
+  @apply bg-green-100 text-green-700 border border-green-200;
+}
+
+.status-estimated {
+  @apply bg-yellow-100 text-yellow-700 border border-yellow-200;
+}
+
+.status-unavailable {
+  @apply bg-red-100 text-red-700 border border-red-200;
+}
+
+/* Card hover effects */
+.card-hover {
+  @apply transition-all duration-200 hover:shadow-md hover:-translate-y-0.5;
+}
+
+/* Gradient text */
+.gradient-text {
+  background: linear-gradient(135deg, #E8694A, #2A9D8F);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Activity chip styles */
+.chip {
+  @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium cursor-pointer 
+         transition-all duration-150 border select-none;
+}
+
+.chip-unselected {
+  @apply bg-white border-sand-200 text-ocean-900 hover:border-coral-400 hover:bg-coral-50;
+}
+
+.chip-selected {
+  @apply bg-coral-400 border-coral-400 text-white;
+}
+
+/* Itinerary timeline line */
+.timeline-line {
+  position: relative;
+}
+
+.timeline-line::before {
+  content: '';
+  position: absolute;
+  left: 1.25rem;
+  top: 2.5rem;
+  bottom: 0;
+  width: 2px;
+  background: linear-gradient(to bottom, #e8694a44, transparent);
+}
