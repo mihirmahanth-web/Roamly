@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Plus, MapPin, Calendar, Users, Trash2, ExternalLink } from "lucide-react";
+import { Plus, MapPin, Calendar, Users, Trash2, ExternalLink, Sparkles } from "lucide-react";
 import { formatDate, formatCurrency } from "@/lib/utils";
 import type { Trip } from "@/types";
+import type { LearnedProfile } from "@/lib/personalisation/learner";
 
 export default function DashboardPage() {
   const [trips, setTrips] = useState<Trip[]>([]);
+  const [profile, setProfile] = useState<LearnedProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -33,6 +35,13 @@ export default function DashboardPage() {
       })
       .catch(() => setTrips(all))
       .finally(() => setLoading(false));
+
+    fetch("/api/recommendations")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.profile) setProfile(d.profile);
+      })
+      .catch(() => {});
   }, []);
 
   function handleDelete(id: string) {
@@ -74,6 +83,34 @@ export default function DashboardPage() {
           <h1 className="font-display text-3xl font-bold text-ocean-900 mb-1">My trips</h1>
           <p className="text-ocean-900/60 text-sm">Your planned adventures</p>
         </div>
+
+        {profile && profile.suggestedDestinations.length > 0 && (
+          <div className="mb-8 bg-white rounded-2xl border border-sand-200 p-5">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <Sparkles size={16} className="text-coral-400" />
+                <h2 className="font-display font-bold text-ocean-900 text-base">
+                  Recommended for you
+                </h2>
+              </div>
+              <span className="text-xs text-ocean-900/50">
+                Style: {profile.preferredTravelStyle} · Interests: {profile.topInterests.join(", ")}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {profile.suggestedDestinations.map((rec) => (
+                <Link
+                  key={rec.destination}
+                  href={`/trips/new?dest=${encodeURIComponent(rec.destination)}`}
+                  className="p-3 rounded-xl bg-sand-50 hover:bg-coral-50 border border-sand-200 hover:border-coral-300 transition-colors"
+                >
+                  <div className="text-sm font-semibold text-ocean-900">{rec.destination}</div>
+                  <div className="text-xs text-ocean-900/60 mt-0.5">{rec.reason}</div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
 
         {loading ? (
           <div className="text-center py-16">

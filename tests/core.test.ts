@@ -12,6 +12,10 @@ import { checkRateLimit } from "../lib/auth/rate-limit.ts";
 import { extractJsonObject, validateAndMergeAssistantDays } from "../lib/ai/validate.ts";
 import { optimiseForBudget } from "../lib/cost/budget-optimiser.ts";
 import { computeExpenseSplits } from "../lib/cost/split-expenses.ts";
+import { adjustItineraryForWeather, type DayWeather } from "../lib/weather/open-meteo.ts";
+import { buildOfflineHtml } from "../lib/offline/export.ts";
+import { learnFromTripHistory } from "../lib/personalisation/learner.ts";
+import { LOCALES, TRANSLATIONS } from "../lib/i18n/translations.ts";
 import type { Activity, Day, Trip, TripExpense } from "../types/index.ts";
 
 function makeActivity(overrides: Partial<Activity>): Activity {
@@ -269,4 +273,94 @@ test("computeExpenseSplits calculates net balances and minimal settlements", () 
     amount: 40,
     currency: "USD",
   });
+});
+
+test("adjustItineraryForWeather swaps unpinned outdoor stops on rainy days and preserves pinned", () => {
+  const days: Day[] = [
+    {
+      id: "d1",
+      tripId: "t1",
+      dayNumber: 1,
+      date: "2026-12-01T00:00:00.000Z",
+      activities: [
+        makeActivity({ id: "out-1", name: "Botanical Park Walk", isPinned: false }),
+        makeActivity({ id: "out-pin", name: "Beach Hike", isPinned: true }),
+      ],
+    },
+  ];
+  const weather: DayWeather[] = [
+    {
+      date: "2026-12-01T00:00:00.000Z",
+      weatherCode: 63,
+      condition: "Rain",
+      emoji: "🌧️",
+      tempMaxC: 19,
+      tempMinC: 14,
+      precipitationProb: 80,
+      isRainy: true,
+      source: "Open-Meteo",
+      status: "live",
+    },
+  ];
+
+  const { adjustedDays, changes } = adjustItineraryForWeather(days, weather, "Ooty");
+  assert.equal(changes.length, 2);
+  assert.match(adjustedDays[0].activities[0].name, /Indoor Cultural Museum/);
+  assert.equal(adjustedDays[0].activities[1].name, "Beach Hike");
+  assert.match(adjustedDays[0].activities[1].notes || "", /Weather alert/);
+});
+
+test("buildOfflineHtml and learnFromTripHistory and i18n locales work", () => {
+  const trip: Trip = {
+    id: "t1",
+    shareToken: "tok",
+    title: "Kyoto Escape",
+    origin: "Tokyo",
+    destination: "Kyoto, Japan",
+    startDate: "2026-12-01",
+    endDate: "2026-12-02",
+    budget: 600,
+    currency: "USD",
+    numTravelers: 1,
+    status: "saved",
+    createdAt: "2026-11-30T00:00:00.000Z",
+    updatedAt: "2026-11-30T00:00:00.000Z",
+    preferences: {
+      interests: ["culture", "food"],
+      travelStyle: "budget",
+      activityPace: "moderate",
+      foodPreferences: [],
+      accommodationType: "hostel",
+      preferredTransport: "public",
+      accessibilityNeeds: [],
+      sightseeingDuration: "full-day",
+    },
+    days: [
+      {
+        id: "d1",
+        tripId: "t1",
+        dayNumber: 1,
+        date: "2026-12-01T00:00:00.000Z",
+        activities: [makeActivity({ id: "a1", name: "Fushimi Inari" })],
+      },
+    ],
+  };
+
+  const html = buildOfflineHtml(trip);
+  assert.match(html, /Kyoto Escape/);
+  assert.match(html, /Fushimi Inari/);
+
+  const learned = learnFromTripHistory([trip]);
+  assert.equal(learned.tripCount, 1);
+  assert.equal(learned.preferredTravelStyle, "budget");
+  assert.equal(learned.preferredAccommodation, "hostel");
+  assert.ok(learned.suggestedDestinations.length > 0);
+  assert.ok(
+    learned.suggestedDestinations.every((d) => d.destination !== "Kyoto, Japan"),
+  );
+
+  for (const loc of LOCALES) {
+    assert.ok(TRANSLATIONS[loc.code].explore.length > 0);
+    assert.ok(TRANSLATIONS[loc.code].weather.length > 0);
+  }
 });

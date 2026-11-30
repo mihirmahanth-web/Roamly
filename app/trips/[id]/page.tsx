@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import type {
-  ActivityVoteSummary,
-  CollaboratorRole,
-  CostBreakdown,
-  Day,
-  Trip,
+import {
+  CURRENCIES,
+  type ActivityVoteSummary,
+  type CollaboratorRole,
+  type CostBreakdown,
+  type Day,
+  type Trip,
 } from "@/types";
 import ItineraryView from "@/components/itinerary/ItineraryView";
 import TripMap from "@/components/map/TripMap";
@@ -16,9 +17,23 @@ import TransportComparisonModal from "@/components/transport/TransportComparison
 import CollaborationModal from "@/components/collab/CollaborationModal";
 import ExpenseSplitModal from "@/components/collab/ExpenseSplitModal";
 import DiscoveryModal from "@/components/discovery/DiscoveryModal";
-import { Share2, Save, ArrowLeft, Train, Users, Receipt, Compass } from "lucide-react";
+import WeatherModal from "@/components/weather/WeatherModal";
+import NotificationBell from "@/components/notifications/NotificationBell";
+import {
+  Share2,
+  Save,
+  ArrowLeft,
+  Train,
+  Users,
+  Receipt,
+  Compass,
+  CloudSun,
+  Download,
+} from "lucide-react";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
+import { buildOfflineHtml } from "@/lib/offline/export";
+import { LOCALES, TRANSLATIONS, type LocaleCode } from "@/lib/i18n/translations";
 
 export default function TripPage() {
   const params = useParams();
@@ -36,18 +51,32 @@ export default function TripPage() {
   const [showCollab, setShowCollab] = useState(false);
   const [showExpenses, setShowExpenses] = useState(false);
   const [showDiscovery, setShowDiscovery] = useState(false);
+  const [showWeather, setShowWeather] = useState(false);
+  const [locale, setLocale] = useState<LocaleCode>("en");
+  const [rates, setRates] = useState<Record<string, number> | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [mapFocusCoords, setMapFocusCoords] = useState<{ lat: number; lng: number } | null>(null);
+
+  const t = TRANSLATIONS[locale];
 
   useEffect(() => {
     const stored = sessionStorage.getItem("roamly_current_trip");
     if (stored) {
       try {
-        const t = JSON.parse(stored) as Trip;
-        if (t.id === params.id) {
-          setTrip(t);
+        const parsed = JSON.parse(stored) as Trip;
+        if (parsed.id === params.id) {
+          setTrip(parsed);
           setLoading(false);
         }
+      } catch {}
+    }
+
+    // Offline localStorage fallback
+    const offlineCached = localStorage.getItem(`roamly_offline_${params.id}`);
+    if (!stored && offlineCached) {
+      try {
+        setTrip(JSON.parse(offlineCached) as Trip);
+        setLoading(false);
       } catch {}
     }
 
@@ -56,6 +85,7 @@ export default function TripPage() {
       .then((d) => {
         if (d?.trip) {
           setTrip(d.trip);
+          localStorage.setItem(`roamly_offline_${d.trip.id}`, JSON.stringify(d.trip));
           if (d.role) setRole(d.role);
         }
         setLoading(false);
@@ -68,6 +98,13 @@ export default function TripPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.votes) setVotes(d.votes);
+      })
+      .catch(() => {});
+
+    fetch("/api/exchange-rates")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.rates) setRates(d.rates);
       })
       .catch(() => {});
   }, [params.id]);
@@ -106,6 +143,7 @@ export default function TripPage() {
       if (res.ok && data.trip) {
         setTrip(data.trip);
         sessionStorage.setItem("roamly_current_trip", JSON.stringify(data.trip));
+        localStorage.setItem(`roamly_offline_${data.trip.id}`, JSON.stringify(data.trip));
         setShareUrl(`${window.location.origin}/share/${data.trip.shareToken}`);
         setSavedNotice(true);
         setTimeout(() => setSavedNotice(false), 2500);
@@ -119,6 +157,56 @@ export default function TripPage() {
     const url = shareUrl || `${window.location.origin}/share/${trip?.shareToken}`;
     navigator.clipboard.writeText(url).catch(() => {});
     alert(`Share link copied!\n${url}`);
+  }
+
+  function handleDownloadOffline() {
+    if (!trip) return;
+    localStorage.setItem(`roamly_offline_${trip.id}`, JSON.stringify(trip));
+    const html = buildOfflineHtml(trip);
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `roamly-${trip.destination.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-offline.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleCurrencySwitch(nextCurrency: string) {
+    if (!trip || !rates || nextCurrency === trip.currency) return;
+    const fromRate = rates[trip.currency] || 1;
+    const toRate = rates[nextCurrency] || 1;
+    const factor = toRate / fromRate;
+    const scale = (v?: number) => (typeof v === "number" ? Math.round(v * factor) : v);
+
+    const updated: Trip = {
+      ...trip,
+      currency: nextCurrency,
+      budget: Math.round(trip.budget * factor),
+      days: trip.days.map((d) => ({
+        ...d,
+        activities: d.activities.map((a) => ({
+          ...a,
+          cost: scale(a.cost),
+          actualCost: scale(a.actualCost),
+          costCurrency: nextCurrency,
+        })),
+      })),
+      costBreakdown: trip.costBreakdown
+        ? {
+            ...trip.costBreakdown,
+            transport: Math.round(trip.costBreakdown.transport * factor),
+            accommodation: Math.round(trip.costBreakdown.accommodation * factor),
+            localTravel: Math.round(trip.costBreakdown.localTravel * factor),
+            sightseeing: Math.round(trip.costBreakdown.sightseeing * factor),
+            food: Math.round(trip.costBreakdown.food * factor),
+            contingency: Math.round(trip.costBreakdown.contingency * factor),
+            total: Math.round(trip.costBreakdown.total * factor),
+            currency: nextCurrency,
+          }
+        : undefined,
+    };
+    handleTripUpdate(updated);
   }
 
   async function handleVote(activityId: string, vote: 1 | -1) {
@@ -155,6 +243,7 @@ export default function TripPage() {
   function handleTripUpdate(updatedTrip: Trip) {
     setTrip(updatedTrip);
     sessionStorage.setItem("roamly_current_trip", JSON.stringify(updatedTrip));
+    localStorage.setItem(`roamly_offline_${updatedTrip.id}`, JSON.stringify(updatedTrip));
   }
 
   async function handleReoptimise(overrideTrip?: Trip) {
@@ -270,6 +359,11 @@ export default function TripPage() {
     });
   }
 
+  function handleWeatherAdjust(adjustedDays: Day[]) {
+    if (!trip) return;
+    handleTripUpdate({ ...trip, days: adjustedDays });
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-sand-50">
@@ -298,8 +392,8 @@ export default function TripPage() {
   return (
     <div className="h-screen flex flex-col overflow-hidden">
       {/* Top bar */}
-      <header className="bg-white border-b border-sand-200 px-4 h-14 flex items-center justify-between shrink-0 z-30">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="bg-white border-b border-sand-200 px-3 sm:px-4 h-14 flex items-center justify-between shrink-0 z-30 gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
           <Link href="/dashboard" className="text-ocean-900/50 hover:text-ocean-900 transition-colors">
             <ArrowLeft size={20} />
           </Link>
@@ -314,43 +408,83 @@ export default function TripPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 shrink-0">
+          <select
+            aria-label="Language"
+            value={locale}
+            onChange={(e) => setLocale(e.target.value as LocaleCode)}
+            className="hidden xl:block text-xs px-2 py-1.5 rounded-lg border border-sand-200 bg-white text-ocean-900"
+          >
+            {LOCALES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.flag} {l.code.toUpperCase()}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Currency"
+            value={trip.currency}
+            onChange={(e) => handleCurrencySwitch(e.target.value)}
+            className="hidden lg:block text-xs px-2 py-1.5 rounded-lg border border-sand-200 bg-white text-ocean-900"
+          >
+            {CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code}
+              </option>
+            ))}
+          </select>
+
           <button
             onClick={() => setShowDiscovery(true)}
-            className="hidden md:flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+            className="hidden md:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
           >
-            <Compass size={15} /> Explore
+            <Compass size={15} /> {t.explore}
           </button>
           <button
             onClick={() => setShowTransport(true)}
-            className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+            className="hidden sm:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
           >
-            <Train size={15} /> Transport
+            <Train size={15} /> {t.transport}
+          </button>
+          <button
+            onClick={() => setShowWeather(true)}
+            className="hidden sm:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+          >
+            <CloudSun size={15} /> {t.weather}
           </button>
           <button
             onClick={() => setShowExpenses(true)}
-            className="hidden md:flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+            className="hidden md:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
           >
-            <Receipt size={15} /> Split
+            <Receipt size={15} /> {t.split}
           </button>
           <button
             onClick={() => setShowCollab(true)}
-            className="flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+            className="flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
           >
-            <Users size={15} /> <span className="hidden sm:inline">Team</span>
+            <Users size={15} /> <span className="hidden xl:inline">{t.team}</span>
           </button>
           <button
-            onClick={handleShare}
-            className="flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+            onClick={handleDownloadOffline}
+            className="hidden sm:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+            title="Download offline itinerary"
           >
-            <Share2 size={15} /> <span className="hidden sm:inline">Share</span>
+            <Download size={15} />
+          </button>
+          <NotificationBell trip={trip} />
+          <button
+            onClick={handleShare}
+            className="flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+          >
+            <Share2 size={15} />
           </button>
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-1.5 text-xs font-semibold bg-coral-400 hover:bg-coral-500 text-white px-3.5 py-2 rounded-lg transition-colors disabled:opacity-60"
+            className="flex items-center gap-1 text-xs font-semibold bg-coral-400 hover:bg-coral-500 text-white px-3 py-2 rounded-lg transition-colors disabled:opacity-60"
           >
-            <Save size={15} /> {saving ? "Saving…" : savedNotice ? "Saved ✓" : "Save"}
+            <Save size={15} /> {saving ? "…" : savedNotice ? t.saved : t.save}
           </button>
         </div>
       </header>
@@ -390,7 +524,7 @@ export default function TripPage() {
         </div>
       </div>
 
-      {/* Phase 2 & 3 Modals */}
+      {/* Phase 2, 3 & 4 Modals */}
       <AssistantPanel trip={trip} onApplyUpdate={handleAssistantUpdate} />
       {showTransport && (
         <TransportComparisonModal trip={trip} onClose={() => setShowTransport(false)} />
@@ -407,6 +541,13 @@ export default function TripPage() {
           activeDayNumber={(trip.days[activeDay]?.dayNumber) || activeDay + 1}
           onAddPlace={handleAddFromDiscovery}
           onClose={() => setShowDiscovery(false)}
+        />
+      )}
+      {showWeather && (
+        <WeatherModal
+          trip={trip}
+          onApplyWeatherAdjust={handleWeatherAdjust}
+          onClose={() => setShowWeather(false)}
         />
       )}
     </div>
