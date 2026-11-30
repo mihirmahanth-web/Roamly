@@ -42,12 +42,17 @@ model Trip {
   numTravelers Int     @default(1)
   preferences Json     @default("{}")
   status      String   @default("draft") // draft | generated | saved
+  version     Int      @default(1)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user          User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
   days          Day[]
   costBreakdown CostBreakdown?
+  collaborators TripCollaborator[]
+  votes         ActivityVote[]
+  changeLogs    TripChangeLog[]
+  expenses      TripExpense[]
 
   @@index([userId])
   @@index([shareToken])
@@ -118,4 +123,64 @@ model CostBreakdown {
   trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
   @@map("cost_breakdowns")
+}
+
+model TripCollaborator {
+  id        String   @id @default(uuid())
+  tripId    String
+  email     String
+  name      String?
+  role      String   @default("collaborator") // owner | collaborator
+  invitedAt DateTime @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, email])
+  @@index([tripId])
+  @@map("trip_collaborators")
+}
+
+model ActivityVote {
+  id         String   @id @default(uuid())
+  tripId     String
+  activityId String
+  voterEmail String
+  vote       Int      @default(1) // +1 upvote | -1 downvote
+  createdAt  DateTime @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, activityId, voterEmail])
+  @@index([tripId])
+  @@map("activity_votes")
+}
+
+model TripChangeLog {
+  id         String   @id @default(uuid())
+  tripId     String
+  actorEmail String
+  action     String
+  detail     String
+  createdAt  DateTime @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+  @@map("trip_change_logs")
+}
+
+model TripExpense {
+  id          String   @id @default(uuid())
+  tripId      String
+  title       String
+  amount      Float
+  currency    String   @default("USD")
+  paidBy      String
+  splitAmong  Json     @default("[]") // string[] of participant names/emails
+  createdAt   DateTime @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+  @@map("trip_expenses")
 }

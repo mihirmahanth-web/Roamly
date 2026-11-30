@@ -85,6 +85,7 @@ function mapPrismaTrip(row: {
   numTravelers: number;
   preferences: unknown;
   status: string;
+  version: number;
   createdAt: Date;
   updatedAt: Date;
   days: Array<{
@@ -154,6 +155,7 @@ function mapPrismaTrip(row: {
     numTravelers: row.numTravelers,
     preferences: (row.preferences as TravelPreferences) || ({} as TravelPreferences),
     status: (row.status as Trip["status"]) || "saved",
+    version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     days: row.days
@@ -262,7 +264,18 @@ export async function getTripByShareToken(shareToken: string): Promise<Trip | nu
   return Array.from(memTrips.values()).find((t) => t.shareToken === shareToken) ?? null;
 }
 
-export async function saveTrip(input: Partial<Trip> & { userId?: string }): Promise<Trip> {
+export class VersionConflictError extends Error {
+  currentVersion: number;
+  constructor(currentVersion: number) {
+    super("Trip was modified by another collaborator. Please refresh before saving.");
+    this.name = "VersionConflictError";
+    this.currentVersion = currentVersion;
+  }
+}
+
+export async function saveTrip(
+  input: Partial<Trip> & { userId?: string; expectedVersion?: number },
+): Promise<Trip> {
   const id = input.id && !input.id.startsWith("trip-") ? input.id : uuidv4();
   const shareToken = input.shareToken || uuidv4();
   const now = new Date();
@@ -270,6 +283,12 @@ export async function saveTrip(input: Partial<Trip> & { userId?: string }): Prom
   if (hasDatabase()) {
     const existing = await prisma.trip.findUnique({ where: { id } });
     if (existing) {
+      if (
+        input.expectedVersion !== undefined &&
+        existing.version !== input.expectedVersion
+      ) {
+        throw new VersionConflictError(existing.version);
+      }
       await prisma.day.deleteMany({ where: { tripId: id } });
       await prisma.costBreakdown.deleteMany({ where: { tripId: id } });
     }
@@ -294,6 +313,7 @@ export async function saveTrip(input: Partial<Trip> & { userId?: string }): Prom
         numTravelers: Number(input.numTravelers || 1),
         preferences: (input.preferences || {}) as object,
         status: "saved",
+        version: 1,
         days: {
           create: (input.days || []).map((day, dIdx) => ({
             dayNumber: day.dayNumber || dIdx + 1,
@@ -351,6 +371,7 @@ export async function saveTrip(input: Partial<Trip> & { userId?: string }): Prom
         numTravelers: Number(input.numTravelers || 1),
         preferences: (input.preferences || {}) as object,
         status: "saved",
+        version: { increment: 1 },
         days: {
           create: (input.days || []).map((day, dIdx) => ({
             dayNumber: day.dayNumber || dIdx + 1,
@@ -409,9 +430,18 @@ export async function saveTrip(input: Partial<Trip> & { userId?: string }): Prom
     return mapPrismaTrip(saved);
   }
 
+  const existingMem = memTrips.get(id);
+  if (
+    existingMem &&
+    input.expectedVersion !== undefined &&
+    (existingMem.version || 1) !== input.expectedVersion
+  ) {
+    throw new VersionConflictError(existingMem.version || 1);
+  }
+
   const trip: Trip = {
     id,
-    userId: input.userId,
+    userId: input.userId ?? existingMem?.userId,
     shareToken,
     title: input.title || `${input.destination || "My"} Trip`,
     origin: input.origin || "",
@@ -427,7 +457,8 @@ export async function saveTrip(input: Partial<Trip> & { userId?: string }): Prom
     numTravelers: Number(input.numTravelers || 1),
     preferences: (input.preferences || {}) as TravelPreferences,
     status: "saved",
-    createdAt: input.createdAt || now.toISOString(),
+    version: existingMem ? (existingMem.version || 1) + 1 : 1,
+    createdAt: input.createdAt || existingMem?.createdAt || now.toISOString(),
     updatedAt: now.toISOString(),
     days: input.days || [],
     costBreakdown: input.costBreakdown,

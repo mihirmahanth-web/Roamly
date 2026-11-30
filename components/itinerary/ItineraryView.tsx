@@ -1,6 +1,6 @@
 "use client";
 
-import type { Trip, Activity, ActivityType } from "@/types";
+import type { Trip, Activity, ActivityType, ActivityVoteSummary } from "@/types";
 import {
   formatShortDate,
   activityTypeIcon,
@@ -23,6 +23,8 @@ import {
   X,
   Sparkles,
   Plus,
+  ThumbsUp,
+  ThumbsDown,
 } from "lucide-react";
 import { useState } from "react";
 import CostBreakdownPanel from "@/components/cost/CostBreakdownPanel";
@@ -36,6 +38,8 @@ interface Props {
   onTripUpdate: (trip: Trip) => void;
   onReoptimise?: () => Promise<void> | void;
   reoptimising?: boolean;
+  votes?: Record<string, ActivityVoteSummary>;
+  onVote?: (activityId: string, vote: 1 | -1) => void;
 }
 
 export default function ItineraryView({
@@ -47,6 +51,8 @@ export default function ItineraryView({
   onTripUpdate,
   onReoptimise,
   reoptimising = false,
+  votes = {},
+  onVote,
 }: Props) {
   const [showCost, setShowCost] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -232,6 +238,8 @@ export default function ItineraryView({
                   onUpdate={updateActivity}
                   dayColor={getDayColor(activeDay)}
                   currency={trip.currency}
+                  voteSummary={votes[act.id]}
+                  onVote={onVote}
                 />
               ))}
             </div>
@@ -324,6 +332,8 @@ function ActivityCard({
   onUpdate,
   dayColor,
   currency,
+  voteSummary,
+  onVote,
 }: {
   act: Activity;
   idx: number;
@@ -335,6 +345,8 @@ function ActivityCard({
   onUpdate: (d: number, id: string, patch: Partial<Activity>) => void;
   dayColor: string;
   currency: string;
+  voteSummary?: ActivityVoteSummary;
+  onVote?: (activityId: string, vote: 1 | -1) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(act.name);
@@ -469,6 +481,30 @@ function ActivityCard({
             >
               <Pencil size={12} /> Edit / Log expense
             </button>
+            {onVote && (
+              <>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onVote(act.id, 1);
+                  }}
+                  className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-sand-200 text-ocean-900/60 hover:border-teal-300 hover:text-teal-700 transition-colors"
+                  title="Vote up"
+                >
+                  <ThumbsUp size={12} /> {voteSummary?.upvotes || 0}
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onVote(act.id, -1);
+                  }}
+                  className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-sand-200 text-ocean-900/60 hover:border-red-300 hover:text-red-600 transition-colors"
+                  title="Vote down"
+                >
+                  <ThumbsDown size={12} /> {voteSummary?.downvotes || 0}
+                </button>
+              </>
+            )}
             {act.externalUrl && (
               <a
                 href={act.externalUrl}

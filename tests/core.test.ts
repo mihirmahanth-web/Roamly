@@ -11,7 +11,8 @@ import {
 import { checkRateLimit } from "../lib/auth/rate-limit.ts";
 import { extractJsonObject, validateAndMergeAssistantDays } from "../lib/ai/validate.ts";
 import { optimiseForBudget } from "../lib/cost/budget-optimiser.ts";
-import type { Activity, Day, Trip } from "../types/index.ts";
+import { computeExpenseSplits } from "../lib/cost/split-expenses.ts";
+import type { Activity, Day, Trip, TripExpense } from "../types/index.ts";
 
 function makeActivity(overrides: Partial<Activity>): Activity {
   return {
@@ -223,4 +224,49 @@ test("optimiseForBudget suggests cheaper tiers when trip exceeds target budget",
   assert.ok(res.suggestions.length >= 2);
   assert.ok(res.newTotal < res.previousTotal);
   assert.equal(res.updatedPreferences.preferredTransport, "public");
+});
+
+test("computeExpenseSplits calculates net balances and minimal settlements", () => {
+  const expenses: TripExpense[] = [
+    {
+      id: "e1",
+      tripId: "t1",
+      title: "Hotel",
+      amount: 300,
+      currency: "USD",
+      paidBy: "Alice",
+      splitAmong: ["Alice", "Bob", "Carol"],
+      createdAt: "2026-11-30T00:00:00.000Z",
+    },
+    {
+      id: "e2",
+      tripId: "t1",
+      title: "Dinner",
+      amount: 90,
+      currency: "USD",
+      paidBy: "Bob",
+      splitAmong: ["Alice", "Bob", "Carol"],
+      createdAt: "2026-11-30T00:00:00.000Z",
+    },
+  ];
+
+  const summary = computeExpenseSplits(expenses, "USD");
+  assert.equal(summary.totalSpent, 390);
+  // Each owes 130: Alice paid 300 (+170), Bob paid 90 (-40), Carol paid 0 (-130)
+  assert.equal(summary.balances["Alice"], 170);
+  assert.equal(summary.balances["Bob"], -40);
+  assert.equal(summary.balances["Carol"], -130);
+  assert.equal(summary.settlements.length, 2);
+  assert.deepEqual(summary.settlements[0], {
+    from: "Carol",
+    to: "Alice",
+    amount: 130,
+    currency: "USD",
+  });
+  assert.deepEqual(summary.settlements[1], {
+    from: "Bob",
+    to: "Alice",
+    amount: 40,
+    currency: "USD",
+  });
 });

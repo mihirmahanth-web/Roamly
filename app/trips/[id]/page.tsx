@@ -2,25 +2,40 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import type { CostBreakdown, Day, Trip } from "@/types";
+import type {
+  ActivityVoteSummary,
+  CollaboratorRole,
+  CostBreakdown,
+  Day,
+  Trip,
+} from "@/types";
 import ItineraryView from "@/components/itinerary/ItineraryView";
 import TripMap from "@/components/map/TripMap";
 import AssistantPanel from "@/components/chat/AssistantPanel";
 import TransportComparisonModal from "@/components/transport/TransportComparisonModal";
-import { Share2, Save, ArrowLeft, Train } from "lucide-react";
+import CollaborationModal from "@/components/collab/CollaborationModal";
+import ExpenseSplitModal from "@/components/collab/ExpenseSplitModal";
+import DiscoveryModal from "@/components/discovery/DiscoveryModal";
+import { Share2, Save, ArrowLeft, Train, Users, Receipt, Compass } from "lucide-react";
 import Link from "next/link";
 import { formatDate } from "@/lib/utils";
 
 export default function TripPage() {
   const params = useParams();
   const [trip, setTrip] = useState<Trip | null>(null);
+  const [role, setRole] = useState<CollaboratorRole>("owner");
+  const [votes, setVotes] = useState<Record<string, ActivityVoteSummary>>({});
   const [loading, setLoading] = useState(true);
   const [activeDay, setActiveDay] = useState(0);
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [conflictNotice, setConflictNotice] = useState("");
   const [reoptimising, setReoptimising] = useState(false);
   const [showTransport, setShowTransport] = useState(false);
+  const [showCollab, setShowCollab] = useState(false);
+  const [showExpenses, setShowExpenses] = useState(false);
+  const [showDiscovery, setShowDiscovery] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [mapFocusCoords, setMapFocusCoords] = useState<{ lat: number; lng: number } | null>(null);
 
@@ -32,7 +47,6 @@ export default function TripPage() {
         if (t.id === params.id) {
           setTrip(t);
           setLoading(false);
-          return;
         }
       } catch {}
     }
@@ -40,23 +54,54 @@ export default function TripPage() {
     fetch(`/api/trips/${params.id}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d?.trip) setTrip(d.trip);
+        if (d?.trip) {
+          setTrip(d.trip);
+          if (d.role) setRole(d.role);
+        }
         setLoading(false);
       })
       .catch(() => {
         setLoading(false);
       });
+
+    fetch(`/api/trips/${params.id}/votes`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.votes) setVotes(d.votes);
+      })
+      .catch(() => {});
   }, [params.id]);
 
   async function handleSave() {
     if (!trip) return;
     setSaving(true);
+    setConflictNotice("");
     try {
-      const res = await fetch("/api/trips", {
-        method: "POST",
+      const isPersisted = !trip.id.startsWith("trip-");
+      const url = isPersisted ? `/api/trips/${trip.id}` : "/api/trips";
+      const method = isPersisted ? "PATCH" : "POST";
+
+      const res = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(trip),
+        body: JSON.stringify(
+          isPersisted ? { ...trip, expectedVersion: trip.version } : trip,
+        ),
       });
+
+      if (res.status === 409) {
+        const err = await res.json();
+        setConflictNotice(
+          err.error || "Another collaborator updated this trip. Reloading latest version…",
+        );
+        const latest = await fetch(`/api/trips/${trip.id}`).then((r) => r.json());
+        if (latest?.trip) {
+          setTrip(latest.trip);
+          sessionStorage.setItem("roamly_current_trip", JSON.stringify(latest.trip));
+        }
+        return;
+      }
+
       const data = await res.json();
       if (res.ok && data.trip) {
         setTrip(data.trip);
@@ -74,6 +119,19 @@ export default function TripPage() {
     const url = shareUrl || `${window.location.origin}/share/${trip?.shareToken}`;
     navigator.clipboard.writeText(url).catch(() => {});
     alert(`Share link copied!\n${url}`);
+  }
+
+  async function handleVote(activityId: string, vote: 1 | -1) {
+    if (!trip) return;
+    const res = await fetch(`/api/trips/${trip.id}/votes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activityId, vote }),
+    });
+    const data = await res.json();
+    if (res.ok && data.votes) {
+      setVotes(data.votes);
+    }
   }
 
   function handleActivitySelect(actId: string | null) {
@@ -159,6 +217,50 @@ export default function TripPage() {
     await handleReoptimise(updated);
   }
 
+  async function handleAddFromDiscovery(place: {
+    name: string;
+    type: "attraction" | "restaurant" | "hotel";
+    address: string;
+    lat: number;
+    lng: number;
+    cost: number;
+    rating: number;
+    externalUrl?: string;
+    source: string;
+  }) {
+    if (!trip || !trip.days[activeDay]) return;
+    const newAct = {
+      id: `act-disc-${Date.now()}`,
+      dayId: trip.days[activeDay].id,
+      name: place.name,
+      type: place.type,
+      address: place.address,
+      lat: place.lat,
+      lng: place.lng,
+      durationMins: place.type === "hotel" ? 60 : 90,
+      cost: place.cost,
+      costCurrency: trip.currency,
+      costStatus: "estimated" as const,
+      costSource: place.source,
+      lastUpdated: new Date().toISOString(),
+      hasConflict: false,
+      isPinned: false,
+      rating: place.rating,
+      externalUrl: place.externalUrl,
+      sortOrder: trip.days[activeDay].activities.length,
+    };
+
+    const updated: Trip = {
+      ...trip,
+      days: trip.days.map((d, idx) =>
+        idx === activeDay ? { ...d, activities: [...d.activities, newAct] } : d,
+      ),
+    };
+    handleTripUpdate(updated);
+    setShowDiscovery(false);
+    await handleReoptimise(updated);
+  }
+
   function handleAssistantUpdate(days: Day[], costBreakdown?: CostBreakdown) {
     if (!trip) return;
     handleTripUpdate({
@@ -197,43 +299,67 @@ export default function TripPage() {
     <div className="h-screen flex flex-col overflow-hidden">
       {/* Top bar */}
       <header className="bg-white border-b border-sand-200 px-4 h-14 flex items-center justify-between shrink-0 z-30">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <Link href="/dashboard" className="text-ocean-900/50 hover:text-ocean-900 transition-colors">
             <ArrowLeft size={20} />
           </Link>
-          <div>
-            <h1 className="font-display font-bold text-ocean-900 text-base leading-tight">
+          <div className="truncate">
+            <h1 className="font-display font-bold text-ocean-900 text-base leading-tight truncate">
               {trip.title || `${trip.destination} Trip`}
             </h1>
-            <p className="text-xs text-ocean-900/50">
+            <p className="text-xs text-ocean-900/50 truncate">
               {formatDate(trip.startDate, "MMM d")} – {formatDate(trip.endDate, "MMM d, yyyy")} ·{" "}
               {trip.numTravelers} traveller{trip.numTravelers > 1 ? "s" : ""}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setShowDiscovery(true)}
+            className="hidden md:flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+          >
+            <Compass size={15} /> Explore
+          </button>
           <button
             onClick={() => setShowTransport(true)}
-            className="hidden sm:flex items-center gap-1.5 text-sm font-medium text-ocean-900/70 hover:text-ocean-900 px-3 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+            className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
           >
-            <Train size={16} /> Transport
+            <Train size={15} /> Transport
+          </button>
+          <button
+            onClick={() => setShowExpenses(true)}
+            className="hidden md:flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+          >
+            <Receipt size={15} /> Split
+          </button>
+          <button
+            onClick={() => setShowCollab(true)}
+            className="flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+          >
+            <Users size={15} /> <span className="hidden sm:inline">Team</span>
           </button>
           <button
             onClick={handleShare}
-            className="flex items-center gap-1.5 text-sm font-medium text-ocean-900/70 hover:text-ocean-900 px-3 py-2 rounded-lg hover:bg-sand-50 transition-colors"
+            className="flex items-center gap-1.5 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2.5 py-2 rounded-lg hover:bg-sand-50 transition-colors"
           >
-            <Share2 size={16} /> Share
+            <Share2 size={15} /> <span className="hidden sm:inline">Share</span>
           </button>
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-1.5 text-sm font-semibold bg-coral-400 hover:bg-coral-500 text-white px-4 py-2 rounded-lg transition-colors disabled:opacity-60"
+            className="flex items-center gap-1.5 text-xs font-semibold bg-coral-400 hover:bg-coral-500 text-white px-3.5 py-2 rounded-lg transition-colors disabled:opacity-60"
           >
-            <Save size={16} /> {saving ? "Saving…" : savedNotice ? "Saved ✓" : "Save trip"}
+            <Save size={15} /> {saving ? "Saving…" : savedNotice ? "Saved ✓" : "Save"}
           </button>
         </div>
       </header>
+
+      {conflictNotice && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-800">
+          ⚠️ {conflictNotice}
+        </div>
+      )}
 
       {/* Main: itinerary (left) + map (right) */}
       <div className="flex flex-1 overflow-hidden">
@@ -247,6 +373,8 @@ export default function TripPage() {
             onTripUpdate={handleTripUpdate}
             onReoptimise={() => handleReoptimise()}
             reoptimising={reoptimising}
+            votes={votes}
+            onVote={handleVote}
           />
         </div>
 
@@ -262,10 +390,24 @@ export default function TripPage() {
         </div>
       </div>
 
-      {/* Phase 2: AI Assistant & Transport Mode Comparison */}
+      {/* Phase 2 & 3 Modals */}
       <AssistantPanel trip={trip} onApplyUpdate={handleAssistantUpdate} />
       {showTransport && (
         <TransportComparisonModal trip={trip} onClose={() => setShowTransport(false)} />
+      )}
+      {showCollab && (
+        <CollaborationModal trip={trip} role={role} onClose={() => setShowCollab(false)} />
+      )}
+      {showExpenses && (
+        <ExpenseSplitModal trip={trip} onClose={() => setShowExpenses(false)} />
+      )}
+      {showDiscovery && (
+        <DiscoveryModal
+          trip={trip}
+          activeDayNumber={(trip.days[activeDay]?.dayNumber) || activeDay + 1}
+          onAddPlace={handleAddFromDiscovery}
+          onClose={() => setShowDiscovery(false)}
+        />
       )}
     </div>
   );
