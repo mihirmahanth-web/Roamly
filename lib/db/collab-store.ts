@@ -1,11 +1,19 @@
 import { v4 as uuidv4 } from "uuid";
-import { hasDatabase, prisma } from "./prisma";
+import { hasDatabase, prisma } from "./prisma.ts";
+import { findUserById, getTripById } from "./store.ts";
 import type {
   ActivityVoteSummary,
   TripChangeLogEntry,
   TripCollaborator,
   TripExpense,
 } from "@/types";
+
+export class InvalidActivityForTripError extends Error {
+  constructor() {
+    super("Activity does not belong to this trip");
+    this.name = "InvalidActivityForTripError";
+  }
+}
 
 const globalCollab = globalThis as unknown as {
   roamlyCollaborators?: Map<string, TripCollaborator[]>;
@@ -117,23 +125,46 @@ export async function listVotes(tripId: string): Promise<Record<string, Activity
 export async function castVote(
   tripId: string,
   activityId: string,
-  voterEmail: string,
+  voterIdentity: string,
   vote: 1 | -1,
 ): Promise<Record<string, ActivityVoteSummary>> {
-  const normalized = voterEmail.trim().toLowerCase();
+  const normalized = voterIdentity.trim().toLowerCase();
+
   if (hasDatabase()) {
-    await prisma.activityVote.upsert({
-      where: { tripId_activityId_voterEmail: { tripId, activityId, voterEmail: normalized } },
-      create: { tripId, activityId, voterEmail: normalized, vote },
-      update: { vote },
-    });
+    await prisma.$transaction(
+      async (tx) => {
+        const activity = await tx.activity.findUnique({
+          where: { id: activityId },
+          include: { day: { select: { tripId: true } } },
+        });
+        if (!activity || activity.day.tripId !== tripId) {
+          throw new InvalidActivityForTripError();
+        }
+
+        await tx.activityVote.upsert({
+          where: { tripId_activityId_voterEmail: { tripId, activityId, voterEmail: normalized } },
+          create: { tripId, activityId, voterEmail: normalized, vote },
+          update: { vote },
+        });
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    );
   } else {
+    const trip = await getTripById(tripId);
+    const belongs = Boolean(
+      trip?.days?.some((d) => d.activities.some((a) => a.id === activityId)),
+    );
+    if (!belongs) {
+      throw new InvalidActivityForTripError();
+    }
+
     const existing = memVotes.get(tripId) || [];
     const filtered = existing.filter(
       (v) => !(v.activityId === activityId && v.voterEmail === normalized),
     );
     memVotes.set(tripId, [...filtered, { activityId, voterEmail: normalized, vote }]);
   }
+
   return listVotes(tripId);
 }
 
@@ -164,9 +195,18 @@ export async function appendChangeLog(
   action: string,
   detail: string,
 ): Promise<void> {
+  const safeActor = actorEmail.trim().slice(0, 254);
+  const safeAction = action.trim().slice(0, 64);
+  const safeDetail = detail.trim().slice(0, 500);
+
   if (hasDatabase()) {
     await prisma.tripChangeLog.create({
-      data: { tripId, actorEmail, action, detail },
+      data: {
+        tripId,
+        actorEmail: safeActor,
+        action: safeAction,
+        detail: safeDetail,
+      },
     });
     return;
   }
@@ -174,15 +214,35 @@ export async function appendChangeLog(
   const entry: TripChangeLogEntry = {
     id: uuidv4(),
     tripId,
-    actorEmail,
-    action,
-    detail,
+    actorEmail: safeActor,
+    action: safeAction,
+    detail: safeDetail,
     createdAt: new Date().toISOString(),
   };
   memLogs.set(tripId, [entry, ...existing].slice(0, 50));
 }
 
 // ─── Split Expenses ──────────────────────────────────────────────────────────
+
+export async function listTripParticipants(tripId: string): Promise<Set<string>> {
+  const participants = new Set<string>();
+  const trip = await getTripById(tripId);
+  if (!trip) return participants;
+
+  if (trip.userId) {
+    const owner = await findUserById(trip.userId);
+    if (owner?.email) participants.add(owner.email.toLowerCase());
+    if (owner?.name) participants.add(owner.name.trim().toLowerCase());
+  }
+
+  const collabs = await listCollaborators(tripId);
+  for (const c of collabs) {
+    participants.add(c.email.toLowerCase());
+    if (c.name) participants.add(c.name.trim().toLowerCase());
+  }
+
+  return participants;
+}
 
 export async function listExpenses(tripId: string): Promise<TripExpense[]> {
   if (hasDatabase()) {
@@ -194,7 +254,7 @@ export async function listExpenses(tripId: string): Promise<TripExpense[]> {
       id: r.id,
       tripId: r.tripId,
       title: r.title,
-      amount: r.amount,
+      amount: Number(r.amount),
       currency: r.currency,
       paidBy: r.paidBy,
       splitAmong: Array.isArray(r.splitAmong) ? (r.splitAmong as string[]) : [],
@@ -223,7 +283,7 @@ export async function addExpense(
       id: row.id,
       tripId: row.tripId,
       title: row.title,
-      amount: row.amount,
+      amount: Number(row.amount),
       currency: row.currency,
       paidBy: row.paidBy,
       splitAmong: Array.isArray(row.splitAmong) ? (row.splitAmong as string[]) : [],
@@ -245,14 +305,14 @@ export async function addExpense(
   return created;
 }
 
-export async function deleteExpense(tripId: string, expenseId: string): Promise<void> {
+export async function deleteExpense(tripId: string, expenseId: string): Promise<boolean> {
   if (hasDatabase()) {
-    await prisma.tripExpense.deleteMany({ where: { id: expenseId, tripId } });
-    return;
+    const res = await prisma.tripExpense.deleteMany({ where: { id: expenseId, tripId } });
+    return res.count > 0;
   }
   const existing = memExpenses.get(tripId) || [];
-  memExpenses.set(
-    tripId,
-    existing.filter((e) => e.id !== expenseId),
-  );
+  const next = existing.filter((e) => e.id !== expenseId);
+  if (next.length === existing.length) return false;
+  memExpenses.set(tripId, next);
+  return true;
 }

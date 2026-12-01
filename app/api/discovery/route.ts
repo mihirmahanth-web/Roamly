@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { haversineMetres } from "@/lib/scheduling/optimizer";
+import { checkRateLimit, getClientIp } from "@/lib/auth/rate-limit";
 import type { AccommodationOption, DiscoveryPlace } from "@/types";
 
 interface OverpassElement {
@@ -11,11 +12,34 @@ interface OverpassElement {
 }
 
 export async function GET(req: Request) {
+  const ip = getClientIp(req);
+  const rate = await checkRateLimit(`proxy:discovery:${ip}`, 30, 5 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded" },
+      {
+        status: rate.unavailable ? 503 : 429,
+        headers: rate.unavailable ? undefined : { "Retry-After": String(rate.retryAfterSecs) },
+      },
+    );
+  }
+
   const { searchParams } = new URL(req.url);
-  const destination = searchParams.get("destination") || "Destination";
-  const lat = parseFloat(searchParams.get("lat") || "0");
-  const lng = parseFloat(searchParams.get("lng") || "0");
-  const currency = searchParams.get("currency") || "USD";
+  const destination = (searchParams.get("destination") || "Destination").slice(0, 160);
+  const lat = Number(searchParams.get("lat") || "0");
+  const lng = Number(searchParams.get("lng") || "0");
+  const currency = (searchParams.get("currency") || "USD").slice(0, 3).toUpperCase();
+
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return NextResponse.json({ error: "Invalid coordinates" }, { status: 400 });
+  }
 
   let places: DiscoveryPlace[] = [];
   let accommodations: AccommodationOption[] = [];

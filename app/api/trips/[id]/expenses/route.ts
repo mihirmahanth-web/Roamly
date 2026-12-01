@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
+import { validate as isUuid } from "uuid";
+import { authorizeTrip } from "@/lib/auth/authorize-trip";
 import {
   addExpense,
   appendChangeLog,
   deleteExpense,
   listExpenses,
+  listTripParticipants,
 } from "@/lib/db/collab-store";
 import { computeExpenseSplits } from "@/lib/cost/split-expenses";
-import { getSessionUser } from "@/lib/auth/session";
+import { CURRENCIES } from "@/types";
+
+const VALID_CURRENCIES = new Set<string>(CURRENCIES.map((c) => c.code));
 
 export async function GET(
   req: Request,
@@ -14,8 +19,13 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const auth = await authorizeTrip(id, "view");
+    if (!auth.ok) return auth.response;
+
     const { searchParams } = new URL(req.url);
-    const currency = searchParams.get("currency") || "USD";
+    const rawCurrency = (searchParams.get("currency") || auth.ctx.trip.currency || "USD").toUpperCase();
+    const currency = VALID_CURRENCIES.has(rawCurrency) ? rawCurrency : "USD";
+
     const expenses = await listExpenses(id);
     const summary = computeExpenseSplits(expenses, currency);
     return NextResponse.json({ expenses, summary });
@@ -29,35 +39,88 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+  }
+
+  const { title, amount, currency, paidBy, splitAmong } = body as Record<string, unknown>;
+  if (
+    typeof title !== "string" ||
+    !title.trim() ||
+    title.trim().length > 120 ||
+    typeof amount !== "number" ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    amount > 1_000_000 ||
+    typeof paidBy !== "string" ||
+    !paidBy.trim() ||
+    paidBy.trim().length > 100
+  ) {
+    return NextResponse.json(
+      { error: "Valid title, positive amount, and paidBy are required" },
+      { status: 400 },
+    );
+  }
+
+  const code = typeof currency === "string" ? currency.trim().toUpperCase() : "USD";
+  if (!VALID_CURRENCIES.has(code)) {
+    return NextResponse.json({ error: "Unsupported currency code" }, { status: 400 });
+  }
+
   try {
     const { id } = await params;
-    const sessionUser = await getSessionUser();
-    const body = await req.json();
-    const { title, amount, currency, paidBy, splitAmong } = body;
+    const auth = await authorizeTrip(id, "manage_expenses");
+    if (!auth.ok) return auth.response;
 
-    if (!title || typeof amount !== "number" || amount <= 0 || !paidBy) {
-      return NextResponse.json(
-        { error: "title, positive amount, and paidBy are required" },
-        { status: 400 },
-      );
+    const rawSplit =
+      Array.isArray(splitAmong) && splitAmong.length > 0
+        ? splitAmong.map((p) => (typeof p === "string" ? p.trim() : "")).filter(Boolean)
+        : [paidBy.trim()];
+
+    if (rawSplit.length === 0 || rawSplit.length > 50) {
+      return NextResponse.json({ error: "Invalid splitAmong participants" }, { status: 400 });
     }
 
-    const participants =
-      Array.isArray(splitAmong) && splitAmong.length > 0 ? splitAmong : [paidBy];
+    const dedupedSplit = Array.from(new Set(rawSplit));
+    const trimmedPaidBy = paidBy.trim();
 
+    // For registered trips with collaborators, enforce that payer and split participants
+    // belong to the trip (owner or invited collaborators).
+    if (auth.ctx.trip.userId) {
+      const validParticipants = await listTripParticipants(id);
+      validParticipants.add(auth.ctx.actorIdentity.toLowerCase());
+      const allValid =
+        validParticipants.has(trimmedPaidBy.toLowerCase()) &&
+        dedupedSplit.every((p) => validParticipants.has(p.toLowerCase()));
+      if (!allValid) {
+        return NextResponse.json(
+          { error: "All expense participants must be members of this trip" },
+          { status: 400 },
+        );
+      }
+    }
+
+    const roundedAmount = Math.round(amount * 100) / 100;
     const expense = await addExpense(id, {
-      title: String(title).trim(),
-      amount,
-      currency: currency || "USD",
-      paidBy: String(paidBy).trim(),
-      splitAmong: participants.map((p: unknown) => String(p).trim()).filter(Boolean),
+      title: title.trim(),
+      amount: roundedAmount,
+      currency: code,
+      paidBy: trimmedPaidBy,
+      splitAmong: dedupedSplit,
     });
 
     await appendChangeLog(
       id,
-      sessionUser?.email || paidBy,
+      auth.ctx.actorIdentity,
       "expense_added",
-      `Added ${expense.title} (${expense.currency} ${expense.amount}) paid by ${expense.paidBy}`,
+      `Added ${expense.title} (${expense.currency} ${expense.amount})`,
     );
 
     const expenses = await listExpenses(id);
@@ -75,15 +138,30 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
+    const auth = await authorizeTrip(id, "manage_expenses");
+    if (!auth.ok) return auth.response;
+
     const { searchParams } = new URL(req.url);
     const expenseId = searchParams.get("expenseId");
-    const currency = searchParams.get("currency") || "USD";
+    const rawCurrency = (searchParams.get("currency") || auth.ctx.trip.currency || "USD").toUpperCase();
+    const currency = VALID_CURRENCIES.has(rawCurrency) ? rawCurrency : "USD";
 
-    if (!expenseId) {
-      return NextResponse.json({ error: "expenseId required" }, { status: 400 });
+    if (!expenseId || !isUuid(expenseId)) {
+      return NextResponse.json({ error: "Valid expenseId required" }, { status: 400 });
     }
 
-    await deleteExpense(id, expenseId);
+    const deleted = await deleteExpense(id, expenseId);
+    if (!deleted) {
+      return NextResponse.json({ error: "Expense not found" }, { status: 404 });
+    }
+
+    await appendChangeLog(
+      id,
+      auth.ctx.actorIdentity,
+      "expense_deleted",
+      `Removed expense ${expenseId}`,
+    );
+
     const expenses = await listExpenses(id);
     const summary = computeExpenseSplits(expenses, currency);
     return NextResponse.json({ expenses, summary });

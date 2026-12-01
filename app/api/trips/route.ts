@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
 import { listTrips, saveTrip } from "@/lib/db/store";
 import { getSessionUser } from "@/lib/auth/session";
+import { generateGuestCredential, setGuestTripCookie } from "@/lib/auth/authorize-trip";
+import { checkRateLimit, getClientIp } from "@/lib/auth/rate-limit";
+import { CreateTripSchema, hasForbiddenSecurityFields } from "@/lib/validation/trip-schema";
 
 export async function GET() {
   try {
     const sessionUser = await getSessionUser();
     if (!sessionUser) {
-      return NextResponse.json({ trips: [] });
+      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
 
-    const trips = await listTrips(sessionUser.userId);
+    const trips = await listTrips(sessionUser.userId, sessionUser.email);
     return NextResponse.json({ trips });
   } catch (err) {
     console.error("[GET /api/trips]", err);
@@ -18,15 +21,52 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const ip = getClientIp(req);
+  const rate = await checkRateLimit(`trips:create:${ip}`, 30, 15 * 60 * 1000);
+  if (rate.unavailable) {
+    return NextResponse.json({ error: "Service temporarily unavailable" }, { status: 503 });
+  }
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Too many requests" },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSecs) } },
+    );
+  }
+
+  let rawBody: unknown;
   try {
-    const body = await req.json();
+    rawBody = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  if (hasForbiddenSecurityFields(rawBody)) {
+    return NextResponse.json({ error: "Invalid trip payload" }, { status: 400 });
+  }
+
+  const parsed = CreateTripSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid trip payload" }, { status: 400 });
+  }
+
+  try {
     const sessionUser = await getSessionUser();
+    const guestCred = sessionUser ? null : generateGuestCredential();
 
     const trip = await saveTrip({
-      ...body,
+      ...parsed.data,
       userId: sessionUser?.userId,
+      guestTokenHash: guestCred ? guestCred.tokenHash : null,
+      days: parsed.data.days as never,
+      costBreakdown: parsed.data.costBreakdown as never,
+      preferences: parsed.data.preferences as never,
     });
-    return NextResponse.json({ trip }, { status: 201 });
+
+    const response = NextResponse.json({ trip }, { status: 201 });
+    if (guestCred) {
+      setGuestTripCookie(response, trip.id, guestCred.rawToken);
+    }
+    return response;
   } catch (err) {
     console.error("[POST /api/trips]", err);
     return NextResponse.json({ error: "Failed to save trip" }, { status: 500 });

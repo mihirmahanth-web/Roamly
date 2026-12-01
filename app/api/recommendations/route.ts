@@ -6,7 +6,9 @@ import { learnFromTripHistory } from "@/lib/personalisation/learner";
 export async function GET() {
   try {
     const sessionUser = await getSessionUser();
-    const trips = sessionUser ? await listTrips(sessionUser.userId) : [];
+    const trips = sessionUser
+      ? await listTrips(sessionUser.userId, sessionUser.email)
+      : [];
     const profile = learnFromTripHistory(trips);
     return NextResponse.json({ profile });
   } catch (err) {

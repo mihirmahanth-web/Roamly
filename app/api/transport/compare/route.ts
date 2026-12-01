@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { haversineMetres } from "@/lib/scheduling/optimizer";
+import { checkRateLimit, getClientIp } from "@/lib/auth/rate-limit";
 
 export interface TransportOption {
   mode: "flight" | "train" | "bus";
@@ -24,14 +25,33 @@ function formatDuration(mins: number): string {
 }
 
 export async function GET(req: Request) {
+  const ip = getClientIp(req);
+  const rate = await checkRateLimit(`proxy:transport:${ip}`, 40, 5 * 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded" },
+      {
+        status: rate.unavailable ? 503 : 429,
+        headers: rate.unavailable ? undefined : { "Retry-After": String(rate.retryAfterSecs) },
+      },
+    );
+  }
+
   const { searchParams } = new URL(req.url);
-  const origin = searchParams.get("origin") || "Origin";
-  const destination = searchParams.get("destination") || "Destination";
-  const currency = searchParams.get("currency") || "USD";
-  const oLat = parseFloat(searchParams.get("oLat") || "0");
-  const oLng = parseFloat(searchParams.get("oLng") || "0");
-  const dLat = parseFloat(searchParams.get("dLat") || "0");
-  const dLng = parseFloat(searchParams.get("dLng") || "0");
+  const origin = (searchParams.get("origin") || "Origin").slice(0, 160);
+  const destination = (searchParams.get("destination") || "Destination").slice(0, 160);
+  const currency = (searchParams.get("currency") || "USD").slice(0, 3).toUpperCase();
+  const oLat = Number(searchParams.get("oLat") || "0");
+  const oLng = Number(searchParams.get("oLng") || "0");
+  const dLat = Number(searchParams.get("dLat") || "0");
+  const dLng = Number(searchParams.get("dLng") || "0");
+
+  if (
+    ![oLat, dLat].every((v) => Number.isFinite(v) && v >= -90 && v <= 90) ||
+    ![oLng, dLng].every((v) => Number.isFinite(v) && v >= -180 && v <= 180)
+  ) {
+    return NextResponse.json({ error: "Invalid coordinates" }, { status: 400 });
+  }
 
   const distKm =
     oLat && dLat ? Math.max(80, Math.round(haversineMetres(oLat, oLng, dLat, dLng) / 1000)) : 650;

@@ -1,29 +1,80 @@
 import { NextResponse } from "next/server";
 import { findUserByEmail } from "@/lib/db/store";
 import {
-  SESSION_COOKIE_NAME,
+  setSessionCookie,
   signSessionToken,
   verifyPassword,
 } from "@/lib/auth/session";
-import { checkRateLimit } from "@/lib/auth/rate-limit";
+import { MAX_PASSWORD_LENGTH, SessionConfigError } from "@/lib/auth/crypto";
+import { checkRateLimit, getClientIp } from "@/lib/auth/rate-limit";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(req: Request) {
+  let body: unknown;
   try {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-    const { email, password } = await req.json();
-    if (!email || !password) {
-      return NextResponse.json({ error: "Email and password are required" }, { status: 400 });
-    }
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
-    const rate = checkRateLimit(`login:${ip}:${String(email).toLowerCase()}`, 10, 15 * 60 * 1000);
-    if (!rate.allowed) {
-      return NextResponse.json(
-        { error: `Too many login attempts. Try again in ${rate.retryAfterSecs}s.` },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfterSecs) } },
-      );
-    }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+  }
 
-    const user = await findUserByEmail(email);
+  const { email, password } = body as Record<string, unknown>;
+  if (
+    typeof email !== "string" ||
+    typeof password !== "string" ||
+    !email.trim() ||
+    email.trim().length > 254 ||
+    !EMAIL_RE.test(email.trim()) ||
+    password.length === 0 ||
+    password.length > MAX_PASSWORD_LENGTH
+  ) {
+    return NextResponse.json(
+      { error: "Valid email and password are required" },
+      { status: 400 },
+    );
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const ip = getClientIp(req);
+
+  const ipRate = await checkRateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000);
+  if (ipRate.unavailable) {
+    return NextResponse.json(
+      { error: "Authentication rate limiting is temporarily unavailable" },
+      { status: 503 },
+    );
+  }
+  if (!ipRate.allowed) {
+    return NextResponse.json(
+      { error: `Too many login attempts. Try again in ${ipRate.retryAfterSecs}s.` },
+      { status: 429, headers: { "Retry-After": String(ipRate.retryAfterSecs) } },
+    );
+  }
+
+  const acctRate = await checkRateLimit(
+    `login:acct:${normalizedEmail}`,
+    10,
+    15 * 60 * 1000,
+  );
+  if (acctRate.unavailable) {
+    return NextResponse.json(
+      { error: "Authentication rate limiting is temporarily unavailable" },
+      { status: 503 },
+    );
+  }
+  if (!acctRate.allowed) {
+    return NextResponse.json(
+      { error: `Too many login attempts. Try again in ${acctRate.retryAfterSecs}s.` },
+      { status: 429, headers: { "Retry-After": String(acctRate.retryAfterSecs) } },
+    );
+  }
+
+  try {
+    const user = await findUserByEmail(normalizedEmail);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
     }
@@ -32,17 +83,13 @@ export async function POST(req: Request) {
     const response = NextResponse.json({
       user: { id: user.id, email: user.email, name: user.name },
     });
-
-    response.cookies.set(SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 60 * 60 * 24 * 7,
-      sameSite: "lax",
-    });
-
+    setSessionCookie(response, token);
     return response;
   } catch (err) {
+    if (err instanceof SessionConfigError) {
+      console.error("[/api/auth/login] Session configuration error:", err.message);
+      return NextResponse.json({ error: "Server configuration error" }, { status: 500 });
+    }
     console.error("[/api/auth/login]", err);
     return NextResponse.json({ error: "Login failed" }, { status: 500 });
   }
