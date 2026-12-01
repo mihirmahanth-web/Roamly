@@ -1,31 +1,20 @@
 import { NextResponse } from "next/server";
-import { deleteTrip, getTripById, saveTrip, VersionConflictError } from "@/lib/db/store";
-import { appendChangeLog, listCollaborators } from "@/lib/db/collab-store";
-import { getSessionUser } from "@/lib/auth/session";
-import type { CollaboratorRole } from "@/types";
+import { z } from "zod";
+import { deleteTrip, saveTrip, VersionConflictError } from "@/lib/db/store";
+import { appendChangeLog } from "@/lib/db/collab-store";
+import { authorizeTrip, clearGuestTripCookie } from "@/lib/auth/authorize-trip";
 
-async function authorizeTrip(id: string) {
-  const trip = await getTripById(id);
-  if (!trip) {
-    return { error: NextResponse.json({ error: "Trip not found" }, { status: 404 }) };
-  }
-  if (!trip.userId) {
-    return { trip, role: "owner" as CollaboratorRole, actorEmail: "guest" };
-  }
-  const sessionUser = await getSessionUser();
-  if (!sessionUser) {
-    return { error: NextResponse.json({ error: "Authentication required" }, { status: 401 }) };
-  }
-  if (sessionUser.userId === trip.userId) {
-    return { trip, role: "owner" as CollaboratorRole, actorEmail: sessionUser.email };
-  }
-  const collabs = await listCollaborators(id);
-  const isCollab = collabs.some((c) => c.email === sessionUser.email.toLowerCase());
-  if (!isCollab) {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
-  return { trip, role: "collaborator" as CollaboratorRole, actorEmail: sessionUser.email };
-}
+const PatchTripSchema = z.object({
+  title: z.string().min(1).max(160).optional(),
+  budget: z.number().finite().nonnegative().max(10_000_000).optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  numTravelers: z.number().int().min(1).max(50).optional(),
+  preferences: z.record(z.string(), z.unknown()).optional(),
+  days: z.array(z.any()).max(31).optional(),
+  costBreakdown: z.record(z.string(), z.unknown()).optional(),
+  expectedVersion: z.number().int().positive().optional(),
+  changeSummary: z.string().max(300).optional(),
+});
 
 export async function GET(
   _req: Request,
@@ -33,9 +22,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const auth = await authorizeTrip(id);
-    if (auth.error) return auth.error;
-    return NextResponse.json({ trip: auth.trip, role: auth.role });
+    const auth = await authorizeTrip(id, "view");
+    if (!auth.ok) return auth.response;
+    return NextResponse.json({ trip: auth.ctx.trip, role: auth.ctx.role });
   } catch (err) {
     console.error("[GET /api/trips/[id]]", err);
     return NextResponse.json({ error: "Failed to fetch trip" }, { status: 500 });
@@ -46,33 +35,43 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const parsed = PatchTripSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid update payload" }, { status: 400 });
+  }
+
   try {
     const { id } = await params;
-    const auth = await authorizeTrip(id);
-    if (auth.error) return auth.error;
+    const auth = await authorizeTrip(id, "edit_itinerary");
+    if (!auth.ok) return auth.response;
 
-    const body = await req.json();
-    const { id: _ignoredId, userId: _ignoredUser, changeSummary, expectedVersion, ...safeBody } =
-      body;
+    const { changeSummary, expectedVersion, ...whitelisted } = parsed.data;
 
     const updated = await saveTrip({
-      ...auth.trip,
-      ...safeBody,
+      ...auth.ctx.trip,
+      ...(whitelisted as object),
       id,
       expectedVersion:
-        typeof expectedVersion === "number" ? expectedVersion : auth.trip.version,
+        typeof expectedVersion === "number" ? expectedVersion : auth.ctx.trip.version,
     });
 
     await appendChangeLog(
       id,
-      auth.actorEmail,
+      auth.ctx.actorIdentity,
       "itinerary_updated",
       typeof changeSummary === "string" && changeSummary.trim()
         ? changeSummary.trim()
         : `Updated itinerary (v${updated.version})`,
     );
 
-    return NextResponse.json({ trip: updated, role: auth.role });
+    return NextResponse.json({ trip: updated, role: auth.ctx.role });
   } catch (err) {
     if (err instanceof VersionConflictError) {
       return NextResponse.json(
@@ -91,17 +90,15 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const auth = await authorizeTrip(id);
-    if (auth.error) return auth.error;
-    if (auth.role !== "owner") {
-      return NextResponse.json(
-        { error: "Only the trip owner can delete this trip" },
-        { status: 403 },
-      );
-    }
+    const auth = await authorizeTrip(id, "delete_trip");
+    if (!auth.ok) return auth.response;
 
     await deleteTrip(id);
-    return NextResponse.json({ success: true });
+    const response = NextResponse.json({ success: true });
+    if (auth.ctx.identityType === "guest_owner") {
+      clearGuestTripCookie(response, id);
+    }
+    return response;
   } catch (err) {
     console.error("[DELETE /api/trips/[id]]", err);
     return NextResponse.json({ error: "Failed to delete trip" }, { status: 500 });

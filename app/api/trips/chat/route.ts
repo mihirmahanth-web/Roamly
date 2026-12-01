@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { validate as isUuid } from "uuid";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { optimiseDayOrder } from "@/lib/scheduling/optimizer";
 import { calculateCostBreakdown } from "@/lib/cost/calculator";
+import { authorizeTrip } from "@/lib/auth/authorize-trip";
+import { checkRateLimit, getClientIp } from "@/lib/auth/rate-limit";
 import {
   extractJsonObject,
   stripEmoji,
@@ -12,22 +15,56 @@ import type { Trip } from "@/types";
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
 export async function POST(req: Request) {
+  const ip = getClientIp(req);
+  const rate = await checkRateLimit(`ai:chat:${ip}`, 20, 15 * 60 * 1000);
+  if (rate.unavailable) {
+    return NextResponse.json({ error: "Service temporarily unavailable" }, { status: 503 });
+  }
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: `Rate limit exceeded. Try again in ${rate.retryAfterSecs}s.` },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSecs) } },
+    );
+  }
+
+  let body: { trip?: Trip; message?: string };
   try {
-    const { trip, message } = (await req.json()) as { trip: Trip; message: string };
-    if (!trip || !message?.trim()) {
-      return NextResponse.json({ error: "Trip and message are required" }, { status: 400 });
-    }
+    body = (await req.json()) as { trip?: Trip; message?: string };
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
-    if (!process.env.GEMINI_API_KEY) {
-      return NextResponse.json(
-        {
-          reply:
-            "AI assistant needs GEMINI_API_KEY configured in .env.local. You can still edit activities, pin stops, and re-optimise your route directly.",
-        },
-        { status: 200 },
-      );
-    }
+  const { trip, message } = body;
+  if (
+    !trip ||
+    !Array.isArray(trip.days) ||
+    trip.days.length > 31 ||
+    typeof message !== "string" ||
+    !message.trim() ||
+    message.trim().length > 1000
+  ) {
+    return NextResponse.json(
+      { error: "Valid trip (max 31 days) and message (max 1000 chars) are required" },
+      { status: 400 },
+    );
+  }
 
+  if (trip.id && isUuid(trip.id)) {
+    const auth = await authorizeTrip(trip.id, "edit_itinerary");
+    if (!auth.ok) return auth.response;
+  }
+
+  if (!process.env.GEMINI_API_KEY) {
+    return NextResponse.json(
+      {
+        reply:
+          "AI assistant needs GEMINI_API_KEY configured. You can still edit activities, pin stops, and re-optimise your route directly.",
+      },
+      { status: 200 },
+    );
+  }
+
+  try {
     const model = genAI.getGenerativeModel({
       model: "gemini-3.8-flash",
       generationConfig: {
@@ -45,7 +82,7 @@ TRIP:
 - Current days JSON: ${JSON.stringify(trip.days)}
 
 USER REQUEST:
-"${message}"
+"${message.trim()}"
 
 INSTRUCTIONS:
 1. If the user asks a question (tips, packing, cheaper alternatives), answer concisely in "reply" and set "modified": false.

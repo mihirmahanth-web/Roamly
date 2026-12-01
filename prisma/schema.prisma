@@ -1,14 +1,40 @@
 // Prisma schema for Roamly
-// Run: pnpm db:push to push to Supabase
+// Run: pnpm db:push or prisma migrate deploy
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
+}
+
+enum TripStatus {
+  draft
+  generated
+  saved
+}
+
+enum ActivityType {
+  attraction
+  restaurant
+  hotel
+  transport
+  other
+}
+
+enum CostStatus {
+  live
+  estimated
+  unavailable
+}
+
+enum CollaboratorRole {
+  owner
+  collaborator
+  viewer
 }
 
 model User {
@@ -25,26 +51,29 @@ model User {
 }
 
 model Trip {
-  id          String   @id @default(uuid())
-  userId      String?
-  shareToken  String   @unique @default(uuid())
-  title       String
-  origin      String
-  originLat   Float?
-  originLng   Float?
-  destination String
-  destLat     Float?
-  destLng     Float?
-  startDate   DateTime
-  endDate     DateTime
-  budget      Float
-  currency    String   @default("USD")
-  numTravelers Int     @default(1)
-  preferences Json     @default("{}")
-  status      String   @default("draft") // draft | generated | saved
-  version     Int      @default(1)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String     @id @default(uuid())
+  userId         String?
+  guestTokenHash String?
+  shareToken     String     @unique @default(uuid())
+  shareRevokedAt DateTime?
+  shareExpiresAt DateTime?
+  title          String
+  origin         String
+  originLat      Float?
+  originLng      Float?
+  destination    String
+  destLat        Float?
+  destLng        Float?
+  startDate      DateTime
+  endDate        DateTime
+  budget         Decimal    @db.Decimal(12, 2)
+  currency       String     @default("USD")
+  numTravelers   Int        @default(1)
+  preferences    Json       @default("{}")
+  status         TripStatus @default(draft)
+  version        Int        @default(1)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
 
   user          User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
   days          Day[]
@@ -69,54 +98,59 @@ model Day {
 
   trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
+  @@unique([id, tripId])
   @@index([tripId])
   @@map("days")
 }
 
 model Activity {
-  id               String   @id @default(uuid())
+  id               String       @id @default(uuid())
   dayId            String
+  tripId           String
   name             String
-  type             String   // attraction | restaurant | hotel | transport | other
+  type             ActivityType @default(attraction)
   description      String?
   address          String?
   lat              Float?
   lng              Float?
-  startTime        String?  // "09:00"
-  endTime          String?  // "11:00"
+  startTime        String?
+  endTime          String?
   durationMins     Int?
-  cost             Float?
-  actualCost       Float?
-  costCurrency     String   @default("USD")
-  costStatus       String   @default("estimated") // live | estimated | unavailable
+  cost             Decimal?     @db.Decimal(12, 2)
+  actualCost       Decimal?     @db.Decimal(12, 2)
+  costCurrency     String       @default("USD")
+  costStatus       CostStatus   @default(estimated)
   costSource       String?
-  lastUpdated      DateTime @default(now())
-  openingHours     Json?    // { mon: "09:00-18:00", ... }
-  hasConflict      Boolean  @default(false)
+  lastUpdated      DateTime     @default(now())
+  openingHours     Json?
+  hasConflict      Boolean      @default(false)
   conflictMessage  String?
-  isPinned         Boolean  @default(false)
+  isPinned         Boolean      @default(false)
   externalUrl      String?
   imageUrl         String?
   rating           Float?
-  sortOrder        Int      @default(0)
+  sortOrder        Int          @default(0)
   notes            String?
 
-  day Day @relation(fields: [dayId], references: [id], onDelete: Cascade)
+  day   Day            @relation(fields: [dayId, tripId], references: [id, tripId], onDelete: Cascade)
+  votes ActivityVote[]
 
+  @@unique([id, tripId])
   @@index([dayId])
+  @@index([tripId])
   @@map("activities")
 }
 
 model CostBreakdown {
   id             String   @id @default(uuid())
   tripId         String   @unique
-  transport      Float    @default(0)
-  accommodation  Float    @default(0)
-  localTravel    Float    @default(0)
-  sightseeing    Float    @default(0)
-  food           Float    @default(0)
-  contingency    Float    @default(0)
-  total          Float    @default(0)
+  transport      Decimal  @default(0) @db.Decimal(12, 2)
+  accommodation  Decimal  @default(0) @db.Decimal(12, 2)
+  localTravel    Decimal  @default(0) @db.Decimal(12, 2)
+  sightseeing    Decimal  @default(0) @db.Decimal(12, 2)
+  food           Decimal  @default(0) @db.Decimal(12, 2)
+  contingency    Decimal  @default(0) @db.Decimal(12, 2)
+  total          Decimal  @default(0) @db.Decimal(12, 2)
   currency       String   @default("USD")
   calculatedAt   DateTime @default(now())
 
@@ -126,17 +160,18 @@ model CostBreakdown {
 }
 
 model TripCollaborator {
-  id        String   @id @default(uuid())
+  id        String           @id @default(uuid())
   tripId    String
   email     String
   name      String?
-  role      String   @default("collaborator") // owner | collaborator
-  invitedAt DateTime @default(now())
+  role      CollaboratorRole @default(collaborator)
+  invitedAt DateTime         @default(now())
 
   trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
 
   @@unique([tripId, email])
   @@index([tripId])
+  @@index([email])
   @@map("trip_collaborators")
 }
 
@@ -148,10 +183,12 @@ model ActivityVote {
   vote       Int      @default(1) // +1 upvote | -1 downvote
   createdAt  DateTime @default(now())
 
-  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  trip     Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  activity Activity @relation(fields: [activityId, tripId], references: [id, tripId], onDelete: Cascade)
 
   @@unique([tripId, activityId, voterEmail])
   @@index([tripId])
+  @@index([activityId, tripId])
   @@map("activity_votes")
 }
 
@@ -173,10 +210,10 @@ model TripExpense {
   id          String   @id @default(uuid())
   tripId      String
   title       String
-  amount      Float
+  amount      Decimal  @db.Decimal(12, 2)
   currency    String   @default("USD")
   paidBy      String
-  splitAmong  Json     @default("[]") // string[] of participant names/emails
+  splitAmong  Json     @default("[]")
   createdAt   DateTime @default(now())
 
   trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)

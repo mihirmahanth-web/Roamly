@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getTripById } from "@/lib/db/store";
+import { authorizeTrip } from "@/lib/auth/authorize-trip";
 import {
   addCollaborator,
   appendChangeLog,
@@ -7,7 +7,8 @@ import {
   listCollaborators,
   removeCollaborator,
 } from "@/lib/db/collab-store";
-import { getSessionUser } from "@/lib/auth/session";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function GET(
   _req: Request,
@@ -15,6 +16,9 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
+    const auth = await authorizeTrip(id, "view");
+    if (!auth.ok) return auth.response;
+
     const [collaborators, changeLogs] = await Promise.all([
       listCollaborators(id),
       listChangeLogs(id),
@@ -30,26 +34,59 @@ export async function POST(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+  }
+
+  const { email, name } = body as Record<string, unknown>;
+  if (
+    typeof email !== "string" ||
+    !email.trim() ||
+    email.trim().length > 254 ||
+    !EMAIL_RE.test(email.trim())
+  ) {
+    return NextResponse.json({ error: "Valid email is required" }, { status: 400 });
+  }
+
+  if (name !== undefined && (typeof name !== "string" || name.trim().length > 100)) {
+    return NextResponse.json({ error: "Invalid collaborator name" }, { status: 400 });
+  }
+
   try {
     const { id } = await params;
-    const trip = await getTripById(id);
-    if (trip?.userId) {
-      const user = await getSessionUser();
-      if (!user) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
-      if (user.userId !== trip.userId) {
-        return NextResponse.json({ error: "Only the trip owner can invite collaborators" }, { status: 403 });
-      }
+    const auth = await authorizeTrip(id, "manage_collaborators");
+    if (!auth.ok) return auth.response;
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail === auth.ctx.actorIdentity.toLowerCase()) {
+      return NextResponse.json(
+        { error: "Owner cannot be invited as a collaborator" },
+        { status: 400 },
+      );
     }
 
-    const { email, name } = await req.json();
-    if (!email || !String(email).includes("@")) {
-      return NextResponse.json({ error: "Valid email is required" }, { status: 400 });
-    }
-
-    const collab = await addCollaborator(id, email, name);
-    await appendChangeLog(id, "owner", "collaborator_invited", `Invited ${collab.email}`);
-    const collaborators = await listCollaborators(id);
-    const changeLogs = await listChangeLogs(id);
+    const collab = await addCollaborator(
+      id,
+      normalizedEmail,
+      typeof name === "string" && name.trim() ? name.trim() : undefined,
+    );
+    await appendChangeLog(
+      id,
+      auth.ctx.actorIdentity,
+      "collaborator_invited",
+      `Invited ${collab.email}`,
+    );
+    const [collaborators, changeLogs] = await Promise.all([
+      listCollaborators(id),
+      listChangeLogs(id),
+    ]);
     return NextResponse.json({ collaborator: collab, collaborators, changeLogs }, { status: 201 });
   } catch (err) {
     console.error("[POST /api/trips/[id]/collaborators]", err);
@@ -63,25 +100,27 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const trip = await getTripById(id);
-    if (trip?.userId) {
-      const user = await getSessionUser();
-      if (!user) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
-      if (user.userId !== trip.userId) {
-        return NextResponse.json({ error: "Only the trip owner can remove collaborators" }, { status: 403 });
-      }
-    }
+    const auth = await authorizeTrip(id, "manage_collaborators");
+    if (!auth.ok) return auth.response;
 
     const { searchParams } = new URL(req.url);
     const email = searchParams.get("email");
-    if (!email) {
-      return NextResponse.json({ error: "Email query param required" }, { status: 400 });
+    if (!email || !EMAIL_RE.test(email.trim())) {
+      return NextResponse.json({ error: "Valid email query param required" }, { status: 400 });
     }
 
-    await removeCollaborator(id, email);
-    await appendChangeLog(id, "owner", "collaborator_removed", `Removed ${email}`);
-    const collaborators = await listCollaborators(id);
-    const changeLogs = await listChangeLogs(id);
+    const normalizedEmail = email.trim().toLowerCase();
+    await removeCollaborator(id, normalizedEmail);
+    await appendChangeLog(
+      id,
+      auth.ctx.actorIdentity,
+      "collaborator_removed",
+      `Removed ${normalizedEmail}`,
+    );
+    const [collaborators, changeLogs] = await Promise.all([
+      listCollaborators(id),
+      listChangeLogs(id),
+    ]);
     return NextResponse.json({ collaborators, changeLogs });
   } catch (err) {
     console.error("[DELETE /api/trips/[id]/collaborators]", err);

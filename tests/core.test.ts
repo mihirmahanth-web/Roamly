@@ -135,29 +135,36 @@ test("calculateCostBreakdown computes categories and 10% contingency", () => {
 });
 
 test("password hashing and HMAC session tokens round-trip", () => {
-  const hash = hashPassword("SuperSecret123!");
-  assert.equal(verifyPassword("SuperSecret123!", hash), true);
-  assert.equal(verifyPassword("WrongPassword", hash), false);
+  const prevSecret = process.env.SESSION_SECRET;
+  process.env.SESSION_SECRET = "0123456789abcdef0123456789abcdef_core_test";
+  try {
+    const hash = hashPassword("SuperSecret123!");
+    assert.equal(verifyPassword("SuperSecret123!", hash), true);
+    assert.equal(verifyPassword("WrongPassword", hash), false);
 
-  const token = signSessionToken({
-    userId: "user-123",
-    email: "test@example.com",
-    name: "Test",
-  });
-  const decoded = verifySessionToken(token);
-  assert.deepEqual(decoded, {
-    userId: "user-123",
-    email: "test@example.com",
-    name: "Test",
-  });
-  assert.equal(verifySessionToken(`${token}tampered`), null);
+    const token = signSessionToken({
+      userId: "user-123",
+      email: "test@example.com",
+      name: "Test",
+    });
+    const decoded = verifySessionToken(token);
+    assert.deepEqual(decoded, {
+      userId: "user-123",
+      email: "test@example.com",
+      name: "Test",
+    });
+    assert.equal(verifySessionToken(`${token}tampered`), null);
+  } finally {
+    if (prevSecret !== undefined) process.env.SESSION_SECRET = prevSecret;
+    else delete process.env.SESSION_SECRET;
+  }
 });
 
-test("checkRateLimit blocks after maxAttempts", () => {
+test("checkRateLimit blocks after maxAttempts", async () => {
   const key = `test-key-${Date.now()}`;
-  assert.equal(checkRateLimit(key, 2, 60_000).allowed, true);
-  assert.equal(checkRateLimit(key, 2, 60_000).allowed, true);
-  const blocked = checkRateLimit(key, 2, 60_000);
+  assert.equal((await checkRateLimit(key, 2, 60_000)).allowed, true);
+  assert.equal((await checkRateLimit(key, 2, 60_000)).allowed, true);
+  const blocked = await checkRateLimit(key, 2, 60_000);
   assert.equal(blocked.allowed, false);
   assert.ok(blocked.retryAfterSecs >= 1);
 });
