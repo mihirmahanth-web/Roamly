@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -25,10 +26,30 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 
 const POPULAR_DESTINATIONS = [
-  { name: "Santorini", country: "Greece", query: "Santorini, Greece" },
-  { name: "Kyoto", country: "Japan", query: "Kyoto, Japan" },
-  { name: "Patagonia", country: "Argentina", query: "Patagonia, Argentina" },
-  { name: "Marrakech", country: "Morocco", query: "Marrakech, Morocco" },
+  {
+    name: "Santorini",
+    country: "Greece",
+    query: "Santorini, Greece",
+    image: "/images/santorini.jpg",
+  },
+  {
+    name: "Kyoto",
+    country: "Japan",
+    query: "Kyoto, Japan",
+    image: "/images/kyoto.jpg",
+  },
+  {
+    name: "Patagonia",
+    country: "Argentina",
+    query: "Patagonia, Argentina",
+    image: "/images/patagonia.jpg",
+  },
+  {
+    name: "Marrakech",
+    country: "Morocco",
+    query: "Marrakech, Morocco",
+    image: "/images/marrakech.jpg",
+  },
 ];
 
 const FEATURES = [
@@ -83,6 +104,29 @@ const FAQS = [
   },
 ];
 
+function DestinationPhoto({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-surface text-ink-muted">
+        <MapPin size={24} className="group-hover:text-accent transition-colors" />
+      </div>
+    );
+  }
+
+  return (
+    <Image
+      src={src}
+      alt={alt}
+      fill
+      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+      className="object-cover group-hover:scale-[1.02] transition-transform duration-200"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 export default function LandingPage() {
   const router = useRouter();
   const [dest, setDest] = useState("");
@@ -90,6 +134,7 @@ export default function LandingPage() {
   const [endDate, setEndDate] = useState("");
   const [travelers, setTravelers] = useState("1");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [heroError, setHeroError] = useState(false);
 
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -103,23 +148,33 @@ export default function LandingPage() {
   }
 
   return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col">
+    <div className="min-h-screen bg-canvas text-ink flex flex-col overflow-x-hidden">
       <Navbar />
 
       <main className="flex-1">
         {/* 1. Hero + Floating Search Bar */}
-        <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-16">
-          <div className="relative rounded-[16px] overflow-hidden border border-line bg-ink min-h-[380px] sm:min-h-[430px] flex items-center">
-            {/* Subtle neutral photographic backdrop placeholder */}
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-12">
+          <div className="relative rounded-[16px] overflow-hidden border border-line bg-[#1B1D24] min-h-[400px] sm:min-h-[460px] flex items-center">
+            {!heroError && (
+              <Image
+                src="/images/hero.jpg"
+                alt="Scenic coastal road overlooking a calm bay"
+                fill
+                priority
+                sizes="(max-width: 1280px) 100vw, 1280px"
+                className="object-cover"
+                onError={() => setHeroError(true)}
+              />
+            )}
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-[#1B1D24]"
+              className="absolute inset-0 bg-ink/55"
             />
-            <div className="relative z-10 max-w-2xl px-6 sm:px-12 py-12 text-white">
+            <div className="relative z-10 max-w-2xl px-6 sm:px-12 lg:px-14 py-12 text-white">
               <h1 className="text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.12] mb-4">
                 Plan your entire trip in one place
               </h1>
-              <p className="text-sm sm:text-base text-white/80 leading-relaxed mb-7 max-w-xl">
+              <p className="text-sm sm:text-base text-white/90 leading-relaxed mb-7 max-w-xl">
                 Build a realistic, budget-aware itinerary with route ordering, opening-hour checks, and a synchronised map.
               </p>
               <Link href="/trips/new">
@@ -133,9 +188,9 @@ export default function LandingPage() {
           {/* Floating Search Bar */}
           <form
             onSubmit={handleSearch}
-            className="relative z-20 -mt-8 mx-auto max-w-4xl bg-canvas border border-line rounded-card shadow-float p-3 sm:p-4"
+            className="relative z-20 -mt-8 mx-auto max-w-5xl bg-canvas border border-line rounded-card shadow-float p-3.5 sm:p-4"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_0.8fr_auto] gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_0.8fr_auto] gap-3 items-end">
               <div>
                 <label className="block text-[11px] font-medium text-ink-secondary mb-1">
                   Where to
@@ -214,7 +269,7 @@ export default function LandingPage() {
         </section>
 
         {/* 2. Popular Destinations */}
-        <section id="destinations" className="max-w-6xl mx-auto px-4 sm:px-6 py-12">
+        <section id="destinations" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
           <div className="flex items-end justify-between mb-6">
             <div>
               <h2 className="text-2xl font-semibold text-ink">Popular destinations</h2>
@@ -224,15 +279,15 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {POPULAR_DESTINATIONS.map((d) => (
               <Link
                 key={d.query}
                 href={`/trips/new?dest=${encodeURIComponent(d.query)}`}
-                className="group block rounded-card border border-line bg-canvas overflow-hidden hover:border-ink/30 transition-colors"
+                className="group block rounded-card border border-line bg-canvas overflow-hidden hover:border-accent/50 transition-colors"
               >
-                <div className="aspect-[4/3] bg-surface border-b border-line flex items-center justify-center text-ink-muted">
-                  <MapPin size={24} className="group-hover:text-accent transition-colors" />
+                <div className="relative aspect-[4/3] bg-surface border-b border-line overflow-hidden">
+                  <DestinationPhoto src={d.image} alt={`${d.name}, ${d.country}`} />
                 </div>
                 <div className="p-4">
                   <div className="text-sm font-semibold text-ink">{d.name}</div>
@@ -244,10 +299,10 @@ export default function LandingPage() {
         </section>
 
         {/* 3. Why Roamly */}
-        <section className="bg-surface border-y border-line py-14 px-4 sm:px-6">
-          <div className="max-w-6xl mx-auto">
-            <h2 className="text-2xl font-semibold text-ink mb-8">Why Roamly</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section className="bg-surface border-y border-line py-12 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-7xl mx-auto">
+            <h2 className="text-2xl font-semibold text-ink mb-6">Why Roamly</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <Card className="p-6">
                 <h3 className="text-base font-semibold text-ink mb-4">
                   Planning across many sites
@@ -290,9 +345,9 @@ export default function LandingPage() {
         </section>
 
         {/* 4. How it works */}
-        <section id="how-it-works" className="max-w-6xl mx-auto px-4 sm:px-6 py-14">
-          <h2 className="text-2xl font-semibold text-ink mb-8">How it works</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <section id="how-it-works" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+          <h2 className="text-2xl font-semibold text-ink mb-6">How it works</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {[
               {
                 step: "1",
@@ -311,7 +366,7 @@ export default function LandingPage() {
               },
             ].map((item) => (
               <Card key={item.step} className="p-6">
-                <div className="w-8 h-8 rounded-full bg-surface border border-line text-ink text-sm font-semibold flex items-center justify-center mb-4">
+                <div className="w-8 h-8 rounded-full bg-accent-soft border border-accent/20 text-accent text-sm font-semibold flex items-center justify-center mb-4">
                   {item.step}
                 </div>
                 <h3 className="text-base font-semibold text-ink mb-2">{item.title}</h3>
@@ -322,13 +377,13 @@ export default function LandingPage() {
         </section>
 
         {/* 5. Features */}
-        <section className="bg-surface border-y border-line py-14 px-4 sm:px-6">
-          <div className="max-w-6xl mx-auto">
-            <h2 className="text-2xl font-semibold text-ink mb-8">Built for practical planning</h2>
+        <section className="bg-surface border-y border-line py-12 px-4 sm:px-6 lg:px-8">
+          <div className="max-w-7xl mx-auto">
+            <h2 className="text-2xl font-semibold text-ink mb-6">Built for practical planning</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
               {FEATURES.map((f) => (
                 <Card key={f.title} className="p-5">
-                  <div className="w-9 h-9 rounded-[10px] bg-surface border border-line flex items-center justify-center mb-4 text-accent">
+                  <div className="w-9 h-9 rounded-[10px] bg-accent-soft border border-accent/15 flex items-center justify-center mb-4 text-accent">
                     <f.icon size={18} />
                   </div>
                   <h3 className="text-sm font-semibold text-ink mb-1.5">{f.title}</h3>
@@ -340,7 +395,7 @@ export default function LandingPage() {
         </section>
 
         {/* 6. FAQ Accordion */}
-        <section id="faq" className="max-w-3xl mx-auto px-4 sm:px-6 py-14">
+        <section id="faq" className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <h2 className="text-2xl font-semibold text-ink mb-6">Frequently asked questions</h2>
           <div className="divide-y divide-line border border-line rounded-card bg-canvas">
             {FAQS.map((item, idx) => {
@@ -373,8 +428,8 @@ export default function LandingPage() {
         </section>
 
         {/* 7. Final CTA */}
-        <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-16">
-          <Card className="p-8 sm:p-10 bg-surface flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-14">
+          <Card className="p-7 sm:p-10 bg-surface flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
             <div>
               <h2 className="text-2xl font-semibold text-ink mb-1">Ready to plan your next trip?</h2>
               <p className="text-sm text-ink-secondary">

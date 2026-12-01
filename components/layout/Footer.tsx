@@ -3,8 +3,8 @@ import { Compass } from "lucide-react";
 
 export function Footer() {
   return (
-    <footer className="border-t border-line bg-canvas py-10 px-4 sm:px-6">
-      <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+    <footer className="border-t border-line bg-canvas py-10 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
         <Link href="/" className="flex items-center gap-2 text-ink font-semibold text-sm">
           <span className="w-6 h-6 rounded-full bg-accent text-white flex items-center justify-center">
             <Compass size={13} />

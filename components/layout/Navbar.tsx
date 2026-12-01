@@ -26,11 +26,11 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-50 bg-canvas/95 backdrop-blur-sm border-b border-line">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
         {/* Left: Wordmark */}
         <Link
           href="/"
-          className="flex items-center gap-2 text-ink font-semibold text-lg tracking-tight shrink-0"
+          className="flex items-center gap-2.5 text-ink font-semibold text-lg tracking-tight shrink-0"
         >
           <span className="w-8 h-8 rounded-full bg-accent text-white flex items-center justify-center">
             <Compass size={17} />
@@ -41,31 +41,31 @@ export function Navbar({
         {/* Centre: Navigation links */}
         <nav
           aria-label="Primary"
-          className="hidden md:flex items-center gap-6 text-sm font-medium text-ink-secondary"
+          className="hidden md:flex items-center gap-7 text-sm font-medium text-ink-secondary"
         >
-          <Link href="/#destinations" className="hover:text-ink transition-colors">
+          <Link href="/#destinations" className="hover:text-ink transition-colors whitespace-nowrap">
             Destinations
           </Link>
-          <Link href="/#how-it-works" className="hover:text-ink transition-colors">
+          <Link href="/#how-it-works" className="hover:text-ink transition-colors whitespace-nowrap">
             How it works
           </Link>
-          <Link href="/#faq" className="hover:text-ink transition-colors">
+          <Link href="/#faq" className="hover:text-ink transition-colors whitespace-nowrap">
             FAQ
           </Link>
-          <Link href="/dashboard" className="hover:text-ink transition-colors">
+          <Link href="/dashboard" className="hover:text-ink transition-colors whitespace-nowrap">
             My trips
           </Link>
         </nav>
 
         {/* Right: Selectors + Auth */}
-        <div className="hidden md:flex items-center gap-2 shrink-0">
+        <div className="hidden md:flex items-center gap-2.5 shrink-0">
           {showPreferences && (
             <>
               <select
                 aria-label="Language"
                 value={locale}
                 onChange={(e) => onLocaleChange?.(e.target.value as LocaleCode)}
-                className="h-9 px-2.5 rounded-full border border-line bg-canvas text-xs font-medium text-ink-secondary hover:text-ink focus:outline-none focus:border-accent"
+                className="h-9 px-3 rounded-full border border-line bg-canvas text-xs font-medium text-ink-secondary hover:text-ink focus:outline-none focus:border-accent"
               >
                 {LOCALES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -77,7 +77,7 @@ export function Navbar({
                 aria-label="Currency"
                 value={currency}
                 onChange={(e) => onCurrencyChange?.(e.target.value)}
-                className="h-9 px-2.5 rounded-full border border-line bg-canvas text-xs font-medium text-ink-secondary hover:text-ink focus:outline-none focus:border-accent"
+                className="h-9 px-3 rounded-full border border-line bg-canvas text-xs font-medium text-ink-secondary hover:text-ink focus:outline-none focus:border-accent"
               >
                 {CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -89,14 +89,15 @@ export function Navbar({
           )}
           <Link
             href="/login"
-            className="text-sm font-medium text-ink-secondary hover:text-ink px-3 py-2 transition-colors"
+            className="h-9 px-4 inline-flex items-center justify-center rounded-full border border-line bg-canvas text-sm font-medium text-ink hover:bg-surface transition-colors whitespace-nowrap"
           >
             Sign in
           </Link>
-          <Link href="/trips/new">
-            <Button size="sm" className="min-h-[38px] px-4">
-              Get started
-            </Button>
+          <Link
+            href="/trips/new"
+            className="h-9 px-4 inline-flex items-center justify-center rounded-full bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors whitespace-nowrap"
+          >
+            Get started
           </Link>
         </div>
 
