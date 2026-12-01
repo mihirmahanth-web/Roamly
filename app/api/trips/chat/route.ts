@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { optimiseDayOrder } from "@/lib/scheduling/optimizer";
 import { calculateCostBreakdown } from "@/lib/cost/calculator";
-import { extractJsonObject, validateAndMergeAssistantDays } from "@/lib/ai/validate";
+import {
+  extractJsonObject,
+  stripEmoji,
+  validateAndMergeAssistantDays,
+} from "@/lib/ai/validate";
 import type { Trip } from "@/types";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
@@ -46,6 +50,7 @@ USER REQUEST:
 INSTRUCTIONS:
 1. If the user asks a question (tips, packing, cheaper alternatives), answer concisely in "reply" and set "modified": false.
 2. If the user asks to modify the itinerary (add, remove, swap, make cheaper, adjust pace), preserve all activities with "isPinned": true, update the days array, set "modified": true, and explain what you changed in "reply".
+3. Do not use emoji anywhere in your response.
 
 Respond ONLY with valid JSON:
 {
@@ -83,14 +88,14 @@ Respond ONLY with valid JSON:
       });
 
       return NextResponse.json({
-        reply: parsed.reply || "Updated your itinerary.",
+        reply: stripEmoji(parsed.reply || "Updated your itinerary."),
         days: optimisedDays,
         costBreakdown,
       });
     }
 
     return NextResponse.json({
-      reply: parsed.reply || "Here to help! Let me know what you'd like to adjust.",
+      reply: stripEmoji(parsed.reply || "Here to help! Let me know what you'd like to adjust."),
     });
   } catch (err) {
     console.error("[POST /api/trips/chat]", err);

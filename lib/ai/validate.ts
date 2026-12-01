@@ -10,6 +10,13 @@ const VALID_TYPES = new Set<ActivityType>([
 
 const VALID_STATUSES = new Set<DataStatus>(["live", "estimated", "unavailable"]);
 
+const EMOJI_STRIP_REGEX =
+  /(?:(?![\u00A9\u00AE\u2122])\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]|\uFE0F)/gu;
+
+export function stripEmoji(text: string): string {
+  return text.replace(EMOJI_STRIP_REGEX, "").replace(/\s{2,}/g, " ").trim();
+}
+
 export function sanitizeActivityType(raw: unknown): ActivityType {
   const s = String(raw || "attraction").toLowerCase() as ActivityType;
   return VALID_TYPES.has(s) ? s : "attraction";
@@ -59,10 +66,14 @@ export function validateAndMergeAssistantDays(
       return {
         id: typeof act.id === "string" && act.id ? act.id : `act-${dIdx + 1}-${aIdx + 1}`,
         dayId: origDay.id,
-        name: typeof act.name === "string" && act.name.trim() ? act.name.trim() : "Activity",
+        name:
+          typeof act.name === "string" && stripEmoji(act.name)
+            ? stripEmoji(act.name)
+            : "Activity",
         type: sanitizeActivityType(act.type),
-        description: typeof act.description === "string" ? act.description : undefined,
-        address: typeof act.address === "string" ? act.address : undefined,
+        description:
+          typeof act.description === "string" ? stripEmoji(act.description) : undefined,
+        address: typeof act.address === "string" ? stripEmoji(act.address) : undefined,
         lat,
         lng,
         startTime: typeof act.startTime === "string" ? act.startTime : undefined,
@@ -89,7 +100,7 @@ export function validateAndMergeAssistantDays(
         externalUrl: typeof act.externalUrl === "string" ? act.externalUrl : undefined,
         rating: typeof act.rating === "number" ? act.rating : undefined,
         sortOrder: aIdx,
-        notes: typeof act.notes === "string" ? act.notes : undefined,
+        notes: typeof act.notes === "string" ? stripEmoji(act.notes) : undefined,
       };
     });
 

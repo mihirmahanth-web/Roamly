@@ -3,10 +3,12 @@
 @tailwind utilities;
 
 :root {
-  --sand: #F5ECD7;
-  --coral: #E8694A;
-  --teal: #2A9D8F;
-  --ocean: #264653;
+  --bg: #FFFFFF;
+  --surface: #F7F7F8;
+  --ink: #111114;
+  --ink-secondary: #5B5B66;
+  --border: #E6E6EA;
+  --accent: #1F4EF5;
 }
 
 * {
@@ -18,106 +20,56 @@ html {
 }
 
 body {
-  font-family: 'Inter', system-ui, sans-serif;
-  background: #fafaf8;
-  color: #264653;
+  background: var(--bg);
+  color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
 
-h1, h2, h3 {
-  font-family: 'Playfair Display', Georgia, serif;
+h1, h2, h3, h4 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* Focus visibility */
+*:focus-visible {
+  outline: 2px solid #1F4EF5;
+  outline-offset: 2px;
 }
 
 /* Leaflet map overrides */
 .leaflet-container {
-  font-family: 'Inter', system-ui, sans-serif;
-  border-radius: 0.75rem;
+  font-family: var(--font-inter), system-ui, sans-serif;
+  border-radius: 12px;
 }
 
 .leaflet-popup-content-wrapper {
-  border-radius: 0.75rem;
-  box-shadow: 0 10px 25px rgba(38, 70, 83, 0.15);
+  border-radius: 12px;
+  border: 1px solid #E6E6EA;
+  box-shadow: 0 4px 16px rgba(17, 17, 20, 0.08);
 }
 
 .leaflet-popup-tip {
-  background: white;
+  background: #FFFFFF;
 }
 
-/* Custom marker styles */
 .custom-marker {
   background: none;
   border: none;
 }
 
-/* Scrollbar styling */
-::-webkit-scrollbar {
-  width: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: #f5ecd7;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #d4a24e;
-  border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #e8694a;
-}
-
-/* Status badge styles */
+/* Data trust status pills */
 .status-live {
-  @apply bg-green-100 text-green-700 border border-green-200;
+  @apply bg-[#DCFCE7] text-[#15803D] border border-[#BBF7D0];
 }
 
 .status-estimated {
-  @apply bg-yellow-100 text-yellow-700 border border-yellow-200;
+  @apply bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A];
 }
 
 .status-unavailable {
-  @apply bg-red-100 text-red-700 border border-red-200;
+  @apply bg-[#F1F1F4] text-[#5B5B66] border border-[#E6E6EA];
 }
 
-/* Card hover effects */
-.card-hover {
-  @apply transition-all duration-200 hover:shadow-md hover:-translate-y-0.5;
-}
-
-/* Gradient text */
-.gradient-text {
-  background: linear-gradient(135deg, #E8694A, #2A9D8F);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-/* Activity chip styles */
-.chip {
-  @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium cursor-pointer 
-         transition-all duration-150 border select-none;
-}
-
-.chip-unselected {
-  @apply bg-white border-sand-200 text-ocean-900 hover:border-coral-400 hover:bg-coral-50;
-}
-
-.chip-selected {
-  @apply bg-coral-400 border-coral-400 text-white;
-}
-
-/* Itinerary timeline line */
-.timeline-line {
-  position: relative;
-}
-
-.timeline-line::before {
-  content: '';
-  position: absolute;
-  left: 1.25rem;
-  top: 2.5rem;
-  bottom: 0;
-  width: 2px;
-  background: linear-gradient(to bottom, #e8694a44, transparent);
+.status-conflict {
+  @apply bg-[#FEE2E2] text-[#B91C1C] border border-[#FECACA];
 }

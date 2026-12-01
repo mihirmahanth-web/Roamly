@@ -19,6 +19,10 @@ import ExpenseSplitModal from "@/components/collab/ExpenseSplitModal";
 import DiscoveryModal from "@/components/discovery/DiscoveryModal";
 import WeatherModal from "@/components/weather/WeatherModal";
 import NotificationBell from "@/components/notifications/NotificationBell";
+import CostBreakdownPanel from "@/components/cost/CostBreakdownPanel";
+import { Modal } from "@/components/ui/Modal";
+import { Button } from "@/components/ui/Button";
+import { Tooltip } from "@/components/ui/Tooltip";
 import {
   Share2,
   Save,
@@ -29,9 +33,13 @@ import {
   Compass,
   CloudSun,
   Download,
+  Wallet,
+  MoreHorizontal,
+  Map as MapIcon,
+  X,
 } from "lucide-react";
 import Link from "next/link";
-import { formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { buildOfflineHtml } from "@/lib/offline/export";
 import { LOCALES, TRANSLATIONS, type LocaleCode } from "@/lib/i18n/translations";
 
@@ -47,13 +55,20 @@ export default function TripPage() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [conflictNotice, setConflictNotice] = useState("");
   const [reoptimising, setReoptimising] = useState(false);
+
+  // Modals & drawers
   const [showTransport, setShowTransport] = useState(false);
   const [showCollab, setShowCollab] = useState(false);
   const [showExpenses, setShowExpenses] = useState(false);
   const [showDiscovery, setShowDiscovery] = useState(false);
   const [showWeather, setShowWeather] = useState(false);
+  const [showBudget, setShowBudget] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [mobileMapOpen, setMobileMapOpen] = useState(false);
+
   const [locale, setLocale] = useState<LocaleCode>("en");
   const [rates, setRates] = useState<Record<string, number> | null>(null);
+  const [ratesUpdatedAt, setRatesUpdatedAt] = useState<number | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [mapFocusCoords, setMapFocusCoords] = useState<{ lat: number; lng: number } | null>(null);
 
@@ -71,7 +86,6 @@ export default function TripPage() {
       } catch {}
     }
 
-    // Offline localStorage fallback
     const offlineCached = localStorage.getItem(`roamly_offline_${params.id}`);
     if (!stored && offlineCached) {
       try {
@@ -90,9 +104,7 @@ export default function TripPage() {
         }
         setLoading(false);
       })
-      .catch(() => {
-        setLoading(false);
-      });
+      .catch(() => setLoading(false));
 
     fetch(`/api/trips/${params.id}/votes`)
       .then((r) => (r.ok ? r.json() : null))
@@ -105,6 +117,7 @@ export default function TripPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.rates) setRates(d.rates);
+        if (d?.timestamp) setRatesUpdatedAt(d.timestamp);
       })
       .catch(() => {});
   }, [params.id]);
@@ -129,7 +142,7 @@ export default function TripPage() {
       if (res.status === 409) {
         const err = await res.json();
         setConflictNotice(
-          err.error || "Another collaborator updated this trip. Reloading latest version…",
+          err.error || "Another collaborator updated this trip. Reloading latest version.",
         );
         const latest = await fetch(`/api/trips/${trip.id}`).then((r) => r.json());
         if (latest?.trip) {
@@ -156,7 +169,7 @@ export default function TripPage() {
   function handleShare() {
     const url = shareUrl || `${window.location.origin}/share/${trip?.shareToken}`;
     navigator.clipboard.writeText(url).catch(() => {});
-    alert(`Share link copied!\n${url}`);
+    alert(`Share link copied:\n${url}`);
   }
 
   function handleDownloadOffline() {
@@ -217,9 +230,7 @@ export default function TripPage() {
       body: JSON.stringify({ activityId, vote }),
     });
     const data = await res.json();
-    if (res.ok && data.votes) {
-      setVotes(data.votes);
-    }
+    if (res.ok && data.votes) setVotes(data.votes);
   }
 
   function handleActivitySelect(actId: string | null) {
@@ -366,10 +377,10 @@ export default function TripPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-sand-50">
+      <div className="min-h-screen flex items-center justify-center bg-surface">
         <div className="text-center">
-          <div className="w-12 h-12 border-4 border-sand-200 border-t-coral-400 rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-ocean-900/60 font-medium">Loading your trip…</p>
+          <div className="w-9 h-9 border-2 border-line border-t-accent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-sm text-ink-secondary">Loading trip...</p>
         </div>
       </div>
     );
@@ -377,11 +388,10 @@ export default function TripPage() {
 
   if (!trip) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-sand-50">
+      <div className="min-h-screen flex items-center justify-center bg-surface p-4">
         <div className="text-center">
-          <p className="text-2xl mb-4">🗺️</p>
-          <p className="text-ocean-900/60 mb-4">Trip not found</p>
-          <Link href="/trips/new" className="text-coral-500 hover:underline">
+          <p className="text-base font-semibold text-ink mb-2">Trip not found</p>
+          <Link href="/trips/new" className="text-sm text-accent hover:underline">
             Plan a new trip
           </Link>
         </div>
@@ -390,114 +400,214 @@ export default function TripPage() {
   }
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden">
-      {/* Top bar */}
-      <header className="bg-white border-b border-sand-200 px-3 sm:px-4 h-14 flex items-center justify-between shrink-0 z-30 gap-2">
+    <div className="h-screen flex flex-col overflow-hidden bg-canvas">
+      {/* Compact Header */}
+      <header className="bg-canvas border-b border-line px-3 sm:px-4 h-16 flex items-center justify-between shrink-0 z-30 gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Link href="/dashboard" className="text-ocean-900/50 hover:text-ocean-900 transition-colors">
-            <ArrowLeft size={20} />
+          <Link
+            href="/dashboard"
+            aria-label="Back to dashboard"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-ink-secondary hover:text-ink hover:bg-surface transition-colors"
+          >
+            <ArrowLeft size={18} />
           </Link>
           <div className="truncate">
-            <h1 className="font-display font-bold text-ocean-900 text-base leading-tight truncate">
+            <h1 className="font-semibold text-ink text-sm sm:text-base leading-tight truncate">
               {trip.title || `${trip.destination} Trip`}
             </h1>
-            <p className="text-xs text-ocean-900/50 truncate">
+            <p className="text-xs text-ink-secondary truncate">
               {formatDate(trip.startDate, "MMM d")} – {formatDate(trip.endDate, "MMM d, yyyy")} ·{" "}
-              {trip.numTravelers} traveller{trip.numTravelers > 1 ? "s" : ""}
+              {trip.numTravelers} traveler{trip.numTravelers > 1 ? "s" : ""}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <select
-            aria-label="Language"
-            value={locale}
-            onChange={(e) => setLocale(e.target.value as LocaleCode)}
-            className="hidden xl:block text-xs px-2 py-1.5 rounded-lg border border-sand-200 bg-white text-ocean-900"
+        {/* Expenses chip + compact icon toolbar + More menu */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowBudget(true)}
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line bg-surface hover:border-ink/30 text-xs font-semibold text-ink transition-colors"
           >
-            {LOCALES.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.flag} {l.code.toUpperCase()}
-              </option>
-            ))}
-          </select>
+            <Wallet size={14} className="text-accent" />
+            <span>
+              {formatCurrency(trip.costBreakdown?.total || trip.budget, trip.currency)}
+            </span>
+          </button>
 
-          <select
-            aria-label="Currency"
-            value={trip.currency}
-            onChange={(e) => handleCurrencySwitch(e.target.value)}
-            className="hidden lg:block text-xs px-2 py-1.5 rounded-lg border border-sand-200 bg-white text-ocean-900"
-          >
-            {CURRENCIES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.code}
-              </option>
-            ))}
-          </select>
+          <div className="hidden md:flex items-center gap-1">
+            <Tooltip label={t.explore}>
+              <button
+                type="button"
+                aria-label={t.explore}
+                onClick={() => setShowDiscovery(true)}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface transition-colors"
+              >
+                <Compass size={16} />
+              </button>
+            </Tooltip>
+            <Tooltip label={t.transport}>
+              <button
+                type="button"
+                aria-label={t.transport}
+                onClick={() => setShowTransport(true)}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface transition-colors"
+              >
+                <Train size={16} />
+              </button>
+            </Tooltip>
+            <Tooltip label={t.weather}>
+              <button
+                type="button"
+                aria-label={t.weather}
+                onClick={() => setShowWeather(true)}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface transition-colors"
+              >
+                <CloudSun size={16} />
+              </button>
+            </Tooltip>
+          </div>
 
-          <button
-            onClick={() => setShowDiscovery(true)}
-            className="hidden md:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
-          >
-            <Compass size={15} /> {t.explore}
-          </button>
-          <button
-            onClick={() => setShowTransport(true)}
-            className="hidden sm:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
-          >
-            <Train size={15} /> {t.transport}
-          </button>
-          <button
-            onClick={() => setShowWeather(true)}
-            className="hidden sm:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
-          >
-            <CloudSun size={15} /> {t.weather}
-          </button>
-          <button
-            onClick={() => setShowExpenses(true)}
-            className="hidden md:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
-          >
-            <Receipt size={15} /> {t.split}
-          </button>
-          <button
-            onClick={() => setShowCollab(true)}
-            className="flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
-          >
-            <Users size={15} /> <span className="hidden xl:inline">{t.team}</span>
-          </button>
-          <button
-            onClick={handleDownloadOffline}
-            className="hidden sm:flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
-            title="Download offline itinerary"
-          >
-            <Download size={15} />
-          </button>
           <NotificationBell trip={trip} />
-          <button
-            onClick={handleShare}
-            className="flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 px-2 py-2 rounded-lg hover:bg-sand-50 transition-colors"
-          >
-            <Share2 size={15} />
-          </button>
-          <button
+
+          {/* More menu */}
+          <div className="relative">
+            <Tooltip label="More">
+              <button
+                type="button"
+                aria-label="More actions"
+                onClick={() => setShowMoreMenu((v) => !v)}
+                className="w-9 h-9 rounded-full border border-line flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface transition-colors"
+              >
+                <MoreHorizontal size={16} />
+              </button>
+            </Tooltip>
+
+            {showMoreMenu && (
+              <div className="absolute right-0 mt-2 w-56 bg-canvas border border-line rounded-card shadow-float p-2 z-[1200] space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowDiscovery(true);
+                  }}
+                  className="md:hidden w-full flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-xs font-medium text-ink hover:bg-surface text-left"
+                >
+                  <Compass size={14} /> {t.explore}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowTransport(true);
+                  }}
+                  className="md:hidden w-full flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-xs font-medium text-ink hover:bg-surface text-left"
+                >
+                  <Train size={14} /> {t.transport}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowWeather(true);
+                  }}
+                  className="md:hidden w-full flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-xs font-medium text-ink hover:bg-surface text-left"
+                >
+                  <CloudSun size={14} /> {t.weather}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowCollab(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-xs font-medium text-ink hover:bg-surface text-left"
+                >
+                  <Users size={14} /> {t.team}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    setShowExpenses(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-xs font-medium text-ink hover:bg-surface text-left"
+                >
+                  <Receipt size={14} /> {t.split}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    handleDownloadOffline();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-xs font-medium text-ink hover:bg-surface text-left"
+                >
+                  <Download size={14} /> {t.offline}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMoreMenu(false);
+                    handleShare();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[8px] text-xs font-medium text-ink hover:bg-surface text-left"
+                >
+                  <Share2 size={14} /> {t.share}
+                </button>
+
+                <div className="pt-2 mt-1 border-t border-line flex gap-2 px-1">
+                  <select
+                    aria-label="Language"
+                    value={locale}
+                    onChange={(e) => setLocale(e.target.value as LocaleCode)}
+                    className="flex-1 h-8 px-2 rounded-[8px] border border-line bg-canvas text-xs"
+                  >
+                    {LOCALES.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {l.code.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Currency"
+                    value={trip.currency}
+                    onChange={(e) => handleCurrencySwitch(e.target.value)}
+                    className="flex-1 h-8 px-2 rounded-[8px] border border-line bg-canvas text-xs"
+                  >
+                    {CURRENCIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <Button
+            type="button"
+            size="sm"
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-1 text-xs font-semibold bg-coral-400 hover:bg-coral-500 text-white px-3 py-2 rounded-lg transition-colors disabled:opacity-60"
+            className="min-h-[36px] px-4"
           >
-            <Save size={15} /> {saving ? "…" : savedNotice ? t.saved : t.save}
-          </button>
+            <Save size={14} />
+            <span>{saving ? "Saving..." : savedNotice ? t.saved : t.save}</span>
+          </Button>
         </div>
       </header>
 
       {conflictNotice && (
-        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-800">
-          ⚠️ {conflictNotice}
+        <div className="status-conflict px-4 py-2 text-xs font-medium border-b border-[#FECACA]">
+          {conflictNotice}
         </div>
       )}
 
-      {/* Main: itinerary (left) + map (right) */}
+      {/* Two-pane desktop layout: Left Itinerary, Right Map */}
       <div className="flex flex-1 overflow-hidden">
-        <div className="w-full lg:w-[480px] xl:w-[520px] overflow-y-auto shrink-0 bg-white border-r border-sand-100">
+        <div className="flex-1 lg:w-[58%] xl:w-[56%] overflow-hidden">
           <ItineraryView
             trip={trip}
             activeDay={activeDay}
@@ -512,7 +622,7 @@ export default function TripPage() {
           />
         </div>
 
-        <div className="hidden lg:flex flex-1 relative">
+        <div className="hidden lg:block lg:w-[42%] xl:w-[44%] border-l border-line relative">
           <TripMap
             trip={trip}
             activeDay={activeDay}
@@ -524,8 +634,76 @@ export default function TripPage() {
         </div>
       </div>
 
-      {/* Phase 2, 3 & 4 Modals */}
+      {/* Mobile: toggleable Map bottom sheet */}
+      <div className="lg:hidden fixed bottom-5 left-5 z-[1100]">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => setMobileMapOpen(true)}
+          className="shadow-float"
+        >
+          <MapIcon size={15} /> Map
+        </Button>
+      </div>
+
+      {mobileMapOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-[1200] bg-ink/40 flex flex-col justify-end"
+          onClick={() => setMobileMapOpen(false)}
+        >
+          <div
+            className="bg-canvas rounded-t-[16px] border-t border-line h-[72vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+              <span className="text-sm font-semibold text-ink">Trip map</span>
+              <button
+                type="button"
+                aria-label="Close map"
+                onClick={() => setMobileMapOpen(false)}
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full hover:bg-surface"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="flex-1">
+              <TripMap
+                trip={trip}
+                activeDay={activeDay}
+                selectedActivityId={selectedActivityId}
+                focusCoords={mapFocusCoords}
+                onMarkerClick={(id) => {
+                  handleMarkerClick(id);
+                  setMobileMapOpen(false);
+                }}
+                onAddLocation={handleAddLocationFromMap}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modals */}
       <AssistantPanel trip={trip} onApplyUpdate={handleAssistantUpdate} />
+
+      {showBudget && trip.costBreakdown && (
+        <Modal
+          title="Trip budget"
+          subtitle={`Base currency: ${trip.currency}${ratesUpdatedAt ? ` · Rates updated ${new Date(ratesUpdatedAt).toLocaleDateString()}` : ""}`}
+          onClose={() => setShowBudget(false)}
+          maxWidth="max-w-5xl"
+        >
+          <CostBreakdownPanel
+            breakdown={trip.costBreakdown}
+            currency={trip.currency}
+            trip={trip}
+            onTripUpdate={handleTripUpdate}
+            onCurrencyChange={handleCurrencySwitch}
+            ratesUpdatedAt={ratesUpdatedAt}
+          />
+        </Modal>
+      )}
+
       {showTransport && (
         <TransportComparisonModal trip={trip} onClose={() => setShowTransport(false)} />
       )}
@@ -538,7 +716,7 @@ export default function TripPage() {
       {showDiscovery && (
         <DiscoveryModal
           trip={trip}
-          activeDayNumber={(trip.days[activeDay]?.dayNumber) || activeDay + 1}
+          activeDayNumber={trip.days[activeDay]?.dayNumber || activeDay + 1}
           onAddPlace={handleAddFromDiscovery}
           onClose={() => setShowDiscovery(false)}
         />

@@ -3,12 +3,19 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import type { Trip } from "@/types";
-import { formatDate, formatCurrency, getDayColor, activityTypeIcon, statusLabel, statusColor, cn } from "@/lib/utils";
-import { MapPin, Calendar, Users, Share2, AlertTriangle } from "lucide-react";
+import {
+  formatDate,
+  formatCurrency,
+  getDayColor,
+  activityTypeLabel,
+  cn,
+} from "@/lib/utils";
+import { MapPin, Calendar, Users, Share2, AlertTriangle, Compass } from "lucide-react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { Card, Badge, StatusBadge } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
 
-// Load map dynamically (client-only)
 const TripMap = dynamic(() => import("@/components/map/TripMap"), { ssr: false });
 
 export default function SharePage() {
@@ -19,7 +26,6 @@ export default function SharePage() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    // In MVP, check sessionStorage then API
     const stored = sessionStorage.getItem("roamly_current_trip");
     if (stored) {
       try {
@@ -32,7 +38,6 @@ export default function SharePage() {
       } catch {}
     }
 
-    // Fetch from API so unregistered viewers can open shared links anywhere
     fetch(`/api/share/${params.token}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -51,28 +56,24 @@ export default function SharePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-sand-50">
-        <div className="w-10 h-10 border-4 border-sand-200 border-t-coral-400 rounded-full animate-spin" />
+      <div className="min-h-screen flex items-center justify-center bg-surface">
+        <div className="w-8 h-8 border-2 border-line border-t-accent rounded-full animate-spin" />
       </div>
     );
   }
 
   if (!trip) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-sand-50 p-4">
-        <div className="text-center">
-          <p className="text-5xl mb-4">🗺️</p>
-          <h1 className="font-display text-2xl font-bold text-ocean-900 mb-2">Trip not found</h1>
-          <p className="text-ocean-900/60 text-sm mb-6">
-            This link may have expired or the trip was deleted.
+      <div className="min-h-screen flex items-center justify-center bg-surface p-4">
+        <Card className="p-8 text-center max-w-md">
+          <h1 className="text-xl font-semibold text-ink mb-2">Trip not found</h1>
+          <p className="text-sm text-ink-secondary mb-6">
+            This link may have expired or been rotated by the trip owner.
           </p>
-          <Link
-            href="/trips/new"
-            className="inline-flex items-center gap-2 bg-coral-400 hover:bg-coral-500 text-white font-semibold px-5 py-2.5 rounded-xl transition-colors text-sm"
-          >
-            Plan your own trip
+          <Link href="/trips/new">
+            <Button>Plan your own trip</Button>
           </Link>
-        </div>
+        </Card>
       </div>
     );
   }
@@ -80,76 +81,72 @@ export default function SharePage() {
   const days = trip.days || [];
 
   return (
-    <div className="min-h-screen bg-white">
-      {/* Header */}
-      <header className="border-b border-sand-200 bg-white sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="text-xl">✈️</span>
-            <span className="font-display font-bold text-ocean-900">Roamly</span>
+    <div className="min-h-screen bg-surface">
+      <header className="border-b border-line bg-canvas sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+          <Link href="/" className="flex items-center gap-2 font-semibold text-ink">
+            <span className="w-8 h-8 rounded-full bg-accent text-white flex items-center justify-center">
+              <Compass size={16} />
+            </span>
+            <span>Roamly</span>
           </Link>
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-ocean-900/40 bg-sand-100 rounded-full px-2 py-0.5">Read-only</span>
-            <button
-              onClick={handleCopyLink}
-              className="flex items-center gap-1.5 text-sm font-medium text-ocean-900/70 hover:text-ocean-900 px-3 py-1.5 rounded-lg border border-sand-200 hover:border-sand-300 transition-colors"
-            >
+          <div className="flex items-center gap-2">
+            <Badge>Read-only</Badge>
+            <Button variant="secondary" size="sm" onClick={handleCopyLink}>
               <Share2 size={14} />
-              {copied ? "Copied!" : "Copy link"}
-            </button>
-            <Link
-              href="/trips/new"
-              className="text-sm font-semibold bg-coral-400 hover:bg-coral-500 text-white px-4 py-1.5 rounded-lg transition-colors"
-            >
-              Plan my trip
+              {copied ? "Copied" : "Copy link"}
+            </Button>
+            <Link href="/trips/new">
+              <Button size="sm">Plan my trip</Button>
             </Link>
           </div>
         </div>
       </header>
 
-      {/* Hero */}
-      <div className="bg-gradient-to-br from-ocean-900 to-teal-600 text-white py-10 px-4">
+      <div className="bg-canvas border-b border-line py-8 px-4">
         <div className="max-w-6xl mx-auto">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold mb-3">
+          <h1 className="text-2xl sm:text-3xl font-semibold text-ink mb-2">
             {trip.title || `${trip.destination} Trip`}
           </h1>
-          <div className="flex flex-wrap gap-4 text-sm text-white/70">
+          <div className="flex flex-wrap gap-4 text-xs text-ink-secondary">
             <span className="flex items-center gap-1.5">
-              <MapPin size={15} />
-              {trip.origin} → {trip.destination}
+              <MapPin size={14} />
+              {trip.origin} to {trip.destination}
             </span>
             <span className="flex items-center gap-1.5">
-              <Calendar size={15} />
+              <Calendar size={14} />
               {formatDate(trip.startDate)} – {formatDate(trip.endDate)}
             </span>
             <span className="flex items-center gap-1.5">
-              <Users size={15} />
-              {trip.numTravelers} traveller{trip.numTravelers > 1 ? "s" : ""}
+              <Users size={14} />
+              {trip.numTravelers} traveler{trip.numTravelers > 1 ? "s" : ""}
             </span>
           </div>
           {trip.costBreakdown && (
-            <div className="mt-4 inline-flex items-center gap-2 bg-white/10 rounded-xl px-4 py-2">
-              <span className="text-sm text-white/70">Estimated total:</span>
-              <span className="font-bold text-white">{formatCurrency(trip.costBreakdown.total, trip.currency)}</span>
+            <div className="mt-4 inline-flex items-center gap-2 bg-surface border border-line rounded-full px-4 py-1.5 text-xs">
+              <span className="text-ink-secondary">Estimated total:</span>
+              <span className="font-semibold text-ink">
+                {formatCurrency(trip.costBreakdown.total, trip.currency)}
+              </span>
             </div>
           )}
         </div>
       </div>
 
-      {/* Content */}
       <div className="max-w-6xl mx-auto px-4 py-8">
         <div className="flex flex-col lg:flex-row gap-6">
-          {/* Itinerary */}
           <div className="flex-1 order-2 lg:order-1">
-            {/* Day tabs */}
-            <div className="flex flex-wrap gap-2 mb-6">
+            <div className="flex flex-wrap gap-2 mb-5">
               {days.map((day, idx) => (
                 <button
                   key={day.id}
+                  type="button"
                   onClick={() => setActiveDay(idx)}
                   className={cn(
-                    "px-4 py-2 rounded-full text-sm font-semibold transition-all",
-                    activeDay === idx ? "text-white" : "bg-sand-100 text-ocean-900/60 hover:bg-sand-200",
+                    "px-4 py-2 rounded-full text-xs font-medium transition-colors min-h-[38px]",
+                    activeDay === idx
+                      ? "text-white"
+                      : "bg-canvas border border-line text-ink-secondary hover:text-ink",
                   )}
                   style={activeDay === idx ? { backgroundColor: getDayColor(idx) } : {}}
                 >
@@ -158,62 +155,64 @@ export default function SharePage() {
               ))}
             </div>
 
-            {/* Activities */}
             {days[activeDay] && (
               <div className="space-y-3">
                 {days[activeDay].activities.map((act, idx) => (
-                  <div key={act.id} className="bg-white rounded-xl border border-sand-200 p-4 shadow-sm">
+                  <Card key={act.id} className="p-4">
                     <div className="flex items-start gap-3">
                       <div
-                        className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-semibold shrink-0"
                         style={{ backgroundColor: getDayColor(activeDay) }}
                       >
                         {idx + 1}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="font-semibold text-ocean-900 text-sm">
-                            {activityTypeIcon(act.type)} {act.name}
-                          </h3>
-                          {act.cost !== undefined && act.cost > 0 && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <span className="text-sm font-bold text-ocean-900">
+                          <div>
+                            <span className="text-[11px] font-medium text-ink-muted">
+                              {activityTypeLabel(act.type)}
+                            </span>
+                            <h3 className="font-semibold text-ink text-sm">{act.name}</h3>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {act.cost !== undefined && act.cost > 0 && (
+                              <span className="text-sm font-semibold text-ink">
                                 {formatCurrency(act.cost, act.costCurrency)}
                               </span>
-                              <span className={cn("text-xs px-1.5 py-0.5 rounded", statusColor(act.costStatus))}>
-                                {statusLabel(act.costStatus)}
-                              </span>
-                            </div>
-                          )}
+                            )}
+                            <StatusBadge status={act.costStatus} lastUpdated={act.lastUpdated} />
+                          </div>
                         </div>
                         {act.startTime && (
-                          <p className="text-xs text-ocean-900/50 mt-0.5">
-                            {act.startTime}{act.endTime ? ` – ${act.endTime}` : ""}
-                            {act.durationMins ? ` · ${act.durationMins}min` : ""}
+                          <p className="text-xs text-ink-secondary mt-0.5">
+                            {act.startTime}
+                            {act.endTime ? ` – ${act.endTime}` : ""}
+                            {act.durationMins ? ` · ${act.durationMins} min` : ""}
                           </p>
                         )}
                         {act.description && (
-                          <p className="text-xs text-ocean-900/70 mt-1.5 leading-relaxed">{act.description}</p>
+                          <p className="text-xs text-ink-secondary mt-1.5 leading-relaxed">
+                            {act.description}
+                          </p>
                         )}
                         {act.address && (
-                          <p className="text-xs text-ocean-900/40 mt-1">📍 {act.address}</p>
+                          <p className="text-xs text-ink-muted mt-1">{act.address}</p>
                         )}
                         {act.hasConflict && (
-                          <div className="mt-1.5 flex items-center gap-1 text-xs text-red-600">
+                          <div className="mt-2 p-2 rounded-[8px] status-conflict text-xs flex items-center gap-1.5">
                             <AlertTriangle size={12} />
                             {act.conflictMessage}
                           </div>
                         )}
                       </div>
                     </div>
-                  </div>
+                  </Card>
                 ))}
               </div>
             )}
           </div>
 
-          {/* Map */}
-          <div className="lg:w-96 xl:w-[460px] h-[400px] lg:h-auto lg:sticky lg:top-20 order-1 lg:order-2 rounded-2xl overflow-hidden border border-sand-200 shadow-sm">
+          <div className="lg:w-96 xl:w-[440px] h-[380px] lg:h-[520px] lg:sticky lg:top-20 order-1 lg:order-2 rounded-card overflow-hidden border border-line">
             <TripMap
               trip={trip}
               activeDay={activeDay}

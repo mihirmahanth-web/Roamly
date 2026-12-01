@@ -47,47 +47,47 @@ export function statusColor(status: string) {
 export function statusLabel(status: string) {
   switch (status) {
     case "live":
-      return "🟢 Live";
+      return "Live";
     case "estimated":
-      return "🟡 Est.";
+      return "Estimated";
     case "unavailable":
-      return "🔴 N/A";
+      return "Unavailable";
     default:
-      return "🟡 Est.";
+      return "Estimated";
   }
 }
 
-export function activityTypeIcon(type: string): string {
+export function activityTypeLabel(type: string): string {
   const map: Record<string, string> = {
-    attraction: "🏛️",
-    restaurant: "🍽️",
-    hotel: "🏨",
-    transport: "🚆",
-    other: "📍",
+    attraction: "Activity",
+    restaurant: "Food",
+    hotel: "Stay",
+    transport: "Transit",
+    other: "Stop",
   };
-  return map[type] || "📍";
+  return map[type] || "Stop";
 }
 
 export function activityTypeColor(type: string): string {
   const map: Record<string, string> = {
-    attraction: "#E8694A",
-    restaurant: "#2A9D8F",
-    hotel: "#264653",
-    transport: "#d4a24e",
-    other: "#9b8ea8",
+    attraction: "#1F4EF5",
+    restaurant: "#0D9488",
+    hotel: "#111114",
+    transport: "#D97706",
+    other: "#5B5B66",
   };
-  return map[type] || "#E8694A";
+  return map[type] || "#1F4EF5";
 }
 
 export const DAY_COLORS = [
-  "#E8694A", // coral
-  "#2A9D8F", // teal
-  "#264653", // ocean
-  "#d4a24e", // sand gold
-  "#7B68EE", // medium slate blue
-  "#FF7F50", // coral (lighter)
-  "#20B2AA", // light sea green
-  "#6A5ACD", // slate blue
+  "#1F4EF5",
+  "#0D9488",
+  "#D97706",
+  "#6366F1",
+  "#DB2777",
+  "#059669",
+  "#475569",
+  "#2563EB",
 ];
 
 export function getDayColor(dayIndex: number): string {

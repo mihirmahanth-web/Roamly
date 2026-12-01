@@ -1,11 +1,11 @@
 export type LocaleCode = "en" | "es" | "fr" | "hi" | "ja";
 
-export const LOCALES: Array<{ code: LocaleCode; label: string; flag: string }> = [
-  { code: "en", label: "English", flag: "🇬🇧" },
-  { code: "es", label: "Español", flag: "🇪🇸" },
-  { code: "fr", label: "Français", flag: "🇫🇷" },
-  { code: "hi", label: "हिन्दी", flag: "🇮🇳" },
-  { code: "ja", label: "日本語", flag: "🇯🇵" },
+export const LOCALES: Array<{ code: LocaleCode; label: string }> = [
+  { code: "en", label: "English" },
+  { code: "es", label: "Español" },
+  { code: "fr", label: "Français" },
+  { code: "hi", label: "हिन्दी" },
+  { code: "ja", label: "日本語" },
 ];
 
 export const TRANSLATIONS: Record<

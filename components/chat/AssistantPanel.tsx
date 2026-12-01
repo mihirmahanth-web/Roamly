@@ -16,8 +16,8 @@ interface Props {
 
 const SUGGESTIONS = [
   "Make day 1 cheaper",
-  "Swap afternoon for a local food market",
-  "Suggest budget transport options",
+  "Swap afternoon for a food market",
+  "Suggest budget transport",
 ];
 
 export default function AssistantPanel({ trip, onApplyUpdate }: Props) {
@@ -27,7 +27,7 @@ export default function AssistantPanel({ trip, onApplyUpdate }: Props) {
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
-      text: `Hi! I can help adjust your ${trip.destination} itinerary, find cheaper alternatives, or answer local travel questions.`,
+      text: `Ask me to adjust your ${trip.destination} itinerary, find cheaper alternatives, or answer local travel questions.`,
     },
   ]);
 
@@ -54,7 +54,7 @@ export default function AssistantPanel({ trip, onApplyUpdate }: Props) {
     } catch {
       setMessages((m) => [
         ...m,
-        { role: "assistant", text: "Sorry, I couldn't process that right now. Please try again." },
+        { role: "assistant", text: "Could not process that right now. Please try again." },
       ]);
     } finally {
       setLoading(false);
@@ -65,37 +65,43 @@ export default function AssistantPanel({ trip, onApplyUpdate }: Props) {
     <>
       {!open && (
         <button
+          type="button"
           onClick={() => setOpen(true)}
-          className="fixed bottom-5 right-5 z-[1100] flex items-center gap-2 bg-ocean-900 hover:bg-ocean-800 text-white font-semibold px-4 py-3 rounded-full shadow-xl transition-all"
+          className="fixed bottom-5 right-5 z-[1100] inline-flex items-center gap-2 bg-ink hover:bg-ink/90 text-white text-xs font-medium px-4 min-h-[44px] rounded-full shadow-float transition-colors"
         >
-          <MessageSquare size={18} className="text-coral-300" />
-          <span className="text-sm">AI Assistant</span>
+          <MessageSquare size={15} />
+          <span>Assistant</span>
         </button>
       )}
 
       {open && (
-        <div className="fixed bottom-5 right-5 z-[1100] w-[360px] max-w-[calc(100vw-2rem)] h-[480px] bg-white rounded-2xl shadow-2xl border border-sand-200 flex flex-col overflow-hidden">
-          <div className="bg-ocean-900 text-white px-4 py-3 flex items-center justify-between">
+        <div className="fixed bottom-5 right-5 z-[1100] w-[360px] max-w-[calc(100vw-2rem)] h-[480px] bg-canvas rounded-card shadow-float border border-line flex flex-col overflow-hidden">
+          <div className="bg-ink text-white px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-coral-300" />
-              <span className="font-semibold text-sm">Roamly AI Assistant</span>
+              <Sparkles size={15} />
+              <span className="font-medium text-sm">Travel assistant</span>
             </div>
-            <button onClick={() => setOpen(false)} className="text-white/70 hover:text-white">
-              <X size={18} />
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Close assistant"
+              className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-white/70 hover:text-white"
+            >
+              <X size={17} />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-3 bg-sand-50/50">
+          <div className="flex-1 overflow-y-auto p-3 space-y-2.5 bg-surface">
             {messages.map((m, idx) => (
               <div
                 key={idx}
                 className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                  className={`max-w-[85%] rounded-card px-3.5 py-2.5 text-xs leading-relaxed ${
                     m.role === "user"
-                      ? "bg-coral-400 text-white"
-                      : "bg-white border border-sand-200 text-ocean-900"
+                      ? "bg-accent text-white"
+                      : "bg-canvas border border-line text-ink"
                   }`}
                 >
                   {m.text}
@@ -104,19 +110,20 @@ export default function AssistantPanel({ trip, onApplyUpdate }: Props) {
             ))}
             {loading && (
               <div className="flex justify-start">
-                <div className="bg-white border border-sand-200 rounded-2xl px-3.5 py-2.5 text-xs text-ocean-900/50">
-                  Thinking…
+                <div className="bg-canvas border border-line rounded-card px-3.5 py-2 text-xs text-ink-muted">
+                  Thinking...
                 </div>
               </div>
             )}
           </div>
 
-          <div className="px-3 py-1.5 flex gap-1.5 overflow-x-auto border-t border-sand-100 bg-white">
+          <div className="px-3 py-2 flex gap-1.5 overflow-x-auto border-t border-line bg-canvas">
             {SUGGESTIONS.map((s) => (
               <button
                 key={s}
+                type="button"
                 onClick={() => sendMessage(s)}
-                className="shrink-0 text-[11px] bg-sand-100 hover:bg-coral-50 text-ocean-900/70 hover:text-coral-600 px-2.5 py-1 rounded-full transition-colors"
+                className="shrink-0 text-[11px] bg-surface hover:bg-accent-soft text-ink-secondary hover:text-accent border border-line px-2.5 py-1 rounded-full transition-colors"
               >
                 {s}
               </button>
@@ -128,21 +135,22 @@ export default function AssistantPanel({ trip, onApplyUpdate }: Props) {
               e.preventDefault();
               sendMessage(input);
             }}
-            className="p-2.5 border-t border-sand-200 bg-white flex gap-2"
+            className="p-2.5 border-t border-line bg-canvas flex gap-2"
           >
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask to edit or optimise…"
-              className="flex-1 px-3 py-2 rounded-xl border border-sand-200 text-xs focus:outline-none focus:ring-2 focus:ring-coral-300"
+              placeholder="Ask to edit or optimise..."
+              className="flex-1 min-h-[40px] px-3 rounded-full border border-line text-xs focus:outline-none focus:border-accent"
             />
             <button
               type="submit"
               disabled={loading || !input.trim()}
-              className="bg-coral-400 hover:bg-coral-500 disabled:opacity-40 text-white p-2 rounded-xl transition-colors"
+              aria-label="Send message"
+              className="min-w-[40px] min-h-[40px] bg-accent hover:bg-accent-hover disabled:opacity-40 text-white rounded-full flex items-center justify-center transition-colors"
             >
-              <Send size={15} />
+              <Send size={14} />
             </button>
           </form>
         </div>

@@ -4,7 +4,7 @@ export interface DayWeather {
   date: string;
   weatherCode: number;
   condition: string;
-  emoji: string;
+  iconKey: "sun" | "cloud" | "rain" | "snow" | "storm";
   tempMaxC: number;
   tempMinC: number;
   precipitationProb: number;
@@ -13,14 +13,18 @@ export interface DayWeather {
   status: "live" | "estimated";
 }
 
-function describeWeatherCode(code: number): { condition: string; emoji: string; isRainy: boolean } {
-  if (code === 0) return { condition: "Clear sky", emoji: "☀️", isRainy: false };
-  if (code <= 3) return { condition: "Partly cloudy", emoji: "⛅", isRainy: false };
-  if (code <= 48) return { condition: "Foggy", emoji: "🌫️", isRainy: false };
-  if (code <= 67) return { condition: "Rain", emoji: "🌧️", isRainy: true };
-  if (code <= 77) return { condition: "Snow", emoji: "❄️", isRainy: true };
-  if (code <= 82) return { condition: "Rain showers", emoji: "🌦️", isRainy: true };
-  return { condition: "Thunderstorm", emoji: "⛈️", isRainy: true };
+function describeWeatherCode(code: number): {
+  condition: string;
+  iconKey: DayWeather["iconKey"];
+  isRainy: boolean;
+} {
+  if (code === 0) return { condition: "Clear sky", iconKey: "sun", isRainy: false };
+  if (code <= 3) return { condition: "Partly cloudy", iconKey: "cloud", isRainy: false };
+  if (code <= 48) return { condition: "Foggy", iconKey: "cloud", isRainy: false };
+  if (code <= 67) return { condition: "Rain", iconKey: "rain", isRainy: true };
+  if (code <= 77) return { condition: "Snow", iconKey: "snow", isRainy: true };
+  if (code <= 82) return { condition: "Rain showers", iconKey: "rain", isRainy: true };
+  return { condition: "Thunderstorm", iconKey: "storm", isRainy: true };
 }
 
 export async function fetchTripWeather(
@@ -33,7 +37,7 @@ export async function fetchTripWeather(
       date: d,
       weatherCode: 2,
       condition: "Partly cloudy (est.)",
-      emoji: "⛅",
+      iconKey: "cloud",
       tempMaxC: 24,
       tempMinC: 16,
       precipitationProb: 15,
@@ -72,7 +76,7 @@ export async function fetchTripWeather(
           date: d,
           weatherCode: 2,
           condition: "Seasonal average (out of 16-day window)",
-          emoji: "⛅",
+          iconKey: "cloud",
           tempMaxC: 23,
           tempMinC: 15,
           precipitationProb: 20,
@@ -90,7 +94,7 @@ export async function fetchTripWeather(
         date: d,
         weatherCode: code,
         condition: desc.condition,
-        emoji: desc.emoji,
+        iconKey: desc.iconKey,
         tempMaxC: Math.round(daily.temperature_2m_max[idx] ?? 22),
         tempMinC: Math.round(daily.temperature_2m_min[idx] ?? 14),
         precipitationProb: precip,
@@ -104,7 +108,7 @@ export async function fetchTripWeather(
       date: d,
       weatherCode: 2,
       condition: "Partly cloudy (est.)",
-      emoji: "⛅",
+      iconKey: "cloud",
       tempMaxC: 24,
       tempMinC: 16,
       precipitationProb: 15,
@@ -157,7 +161,7 @@ export function adjustItineraryForWeather(
         );
         return {
           ...act,
-          notes: `${act.notes ? `${act.notes} · ` : ""}☔ Weather alert: ${forecast.condition} (${forecast.precipitationProb}% rain) — bring rain gear.`,
+          notes: `${act.notes ? `${act.notes} · ` : ""}Weather alert: ${forecast.condition} (${forecast.precipitationProb}% rain) — bring rain gear.`,
         };
       }
 
@@ -168,7 +172,7 @@ export function adjustItineraryForWeather(
         ...act,
         name: `${destination} Indoor Cultural Museum (Rain Backup)`,
         description: `Indoor alternative replacing "${act.name}" due to ${forecast.condition} (${forecast.precipitationProb}% precipitation).`,
-        notes: `🌦️ Auto-adjusted for weather (${forecast.condition})`,
+        notes: `Auto-adjusted for weather (${forecast.condition})`,
         lastUpdated: new Date().toISOString(),
       };
     });

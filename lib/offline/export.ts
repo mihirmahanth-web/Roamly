@@ -29,6 +29,7 @@ export function buildOfflineHtml(trip: Trip): string {
               ${escapeHtml(act.type.toUpperCase())}
               ${act.cost ? ` · ${escapeHtml(trip.currency)} ${act.cost}` : ""}
               ${act.address ? ` · ${escapeHtml(act.address)}` : ""}
+              · Status: ${escapeHtml(act.costStatus)}
             </div>
             ${act.description ? `<p>${escapeHtml(act.description)}</p>` : ""}
             ${act.notes ? `<p class="note">Note: ${escapeHtml(act.notes)}</p>` : ""}
@@ -46,25 +47,32 @@ export function buildOfflineHtml(trip: Trip): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(trip.title || trip.destination)} — Roamly Offline Itinerary</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; color: #264653; background: #fafaf8; }
-    header { border-bottom: 2px solid #e8694a; padding-bottom: 1rem; margin-bottom: 1.5rem; }
-    h1 { margin: 0 0 0.25rem; }
-    .sub { color: #556; font-size: 0.9rem; }
-    .day { margin-bottom: 1.5rem; background: #fff; border: 1px solid #e7dec8; border-radius: 10px; padding: 1rem 1.25rem; }
-    .day h2 { margin-top: 0; font-size: 1.1rem; color: #e8694a; }
-    .act { border-top: 1px solid #f2ede2; padding: 0.65rem 0; }
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; color: #111114; background: #F7F7F8; }
+    header { background: #FFFFFF; border: 1px solid #E6E6EA; border-radius: 12px; padding: 1.25rem; margin-bottom: 1rem; }
+    h1 { margin: 0 0 0.25rem; font-size: 1.5rem; font-weight: 600; }
+    .sub { color: #5B5B66; font-size: 0.875rem; }
+    .offline-note { background: #FFFFFF; border: 1px solid #E6E6EA; border-radius: 12px; padding: 0.85rem 1.25rem; margin-bottom: 1.25rem; font-size: 0.82rem; color: #5B5B66; }
+    .day { margin-bottom: 1.25rem; background: #FFFFFF; border: 1px solid #E6E6EA; border-radius: 12px; padding: 1rem 1.25rem; break-inside: avoid; }
+    .day h2 { margin: 0 0 0.75rem; font-size: 1rem; font-weight: 600; color: #111114; }
+    .act { border-top: 1px solid #E6E6EA; padding: 0.65rem 0; }
     .act:first-of-type { border-top: none; }
-    .act-head { display: flex; justify-content: space-between; gap: 1rem; }
-    .meta { font-size: 0.82rem; color: #667; margin-top: 0.2rem; }
-    .note { font-size: 0.82rem; color: #207a6e; }
-    @media print { body { background: #fff; } }
+    .act-head { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.9rem; }
+    .meta { font-size: 0.8rem; color: #5B5B66; margin-top: 0.2rem; }
+    .note { font-size: 0.8rem; color: #1F4EF5; }
+    @media print {
+      body { background: #FFFFFF; margin: 0; }
+      .offline-note { border-color: #D4D4D8; }
+    }
   </style>
 </head>
 <body>
   <header>
     <h1>${escapeHtml(trip.title || `${trip.destination} Trip`)}</h1>
-    <div class="sub">${escapeHtml(trip.origin)} → ${escapeHtml(trip.destination)} · ${escapeHtml(trip.startDate.slice(0, 10))} to ${escapeHtml(trip.endDate.slice(0, 10))} · Budget: ${escapeHtml(trip.currency)} ${trip.budget}</div>
+    <div class="sub">${escapeHtml(trip.origin)} to ${escapeHtml(trip.destination)} · ${escapeHtml(trip.startDate.slice(0, 10))} to ${escapeHtml(trip.endDate.slice(0, 10))} · Budget: ${escapeHtml(trip.currency)} ${trip.budget}</div>
   </header>
+  <div class="offline-note">
+    <strong>Offline copy:</strong> This itinerary works without internet access. Interactive map tiles, live weather updates, currency rate refreshes, and external booking links require an internet connection.
+  </div>
   ${daysHtml}
 </body>
 </html>`;

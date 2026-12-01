@@ -1,17 +1,19 @@
 import type { Metadata } from "next";
+import { Inter } from "next/font/google";
 import "./globals.css";
 
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Roamly — Plan Your Perfect Trip",
+  title: "Roamly — Plan your trip in one place",
   description:
-    "AI-powered travel planning. Enter your destination, budget, and preferences — get a personalised, budget-aware itinerary with interactive maps.",
-  keywords: ["travel planning", "itinerary", "AI travel", "trip planner"],
-  openGraph: {
-    title: "Roamly — Plan Your Perfect Trip",
-    description:
-      "AI-powered travel planning with interactive maps and real-time cost breakdown.",
-    type: "website",
-  },
+    "AI-powered travel planning. Enter your destination, budget, and preferences for a personalised itinerary with interactive maps and transparent cost breakdowns.",
+  keywords: ["travel planning", "itinerary", "trip planner", "budget travel"],
 };
 
 export default function RootLayout({
@@ -20,18 +22,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="en" className={inter.variable}>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&display=swap"
-          rel="stylesheet"
-        />
         <link
           rel="stylesheet"
           href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -39,7 +31,7 @@ export default function RootLayout({
           crossOrigin=""
         />
       </head>
-      <body className="font-body bg-[#fafaf8] text-ocean-900 antialiased">
+      <body className="font-sans bg-canvas text-ink antialiased overflow-x-hidden">
         {children}
       </body>
     </html>

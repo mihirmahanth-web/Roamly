@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Bell, AlertTriangle, CloudRain, CheckCircle2 } from "lucide-react";
 import type { Trip } from "@/types";
 import { formatCurrency } from "@/lib/utils";
+import { Tooltip } from "@/components/ui/Tooltip";
 
 interface AlertItem {
   id: string;
@@ -23,7 +24,7 @@ export default function NotificationBell({ trip }: { trip: Trip }) {
         list.push({
           id: `conf-${day.id}`,
           level: "warn",
-          text: `Day ${day.dayNumber}: ${conflicts.length} schedule/hours conflict(s) flagged.`,
+          text: `Day ${day.dayNumber}: ${conflicts.length} schedule or opening-hour conflict(s) flagged.`,
         });
       }
       if (trip.preferences?.maxDailySpend) {
@@ -45,7 +46,7 @@ export default function NotificationBell({ trip }: { trip: Trip }) {
       list.push({
         id: "total-budget",
         level: "warn",
-        text: `Estimated total (${formatCurrency(trip.costBreakdown.total, trip.currency)}) is above your ${formatCurrency(trip.budget, trip.currency)} budget.`,
+        text: `Estimated total (${formatCurrency(trip.costBreakdown.total, trip.currency)}) exceeds your ${formatCurrency(trip.budget, trip.currency)} budget.`,
       });
     }
 
@@ -56,7 +57,7 @@ export default function NotificationBell({ trip }: { trip: Trip }) {
       list.push({
         id: "upcoming",
         level: "info",
-        text: `Departure in ${daysUntil} day${daysUntil === 1 ? "" : "s"} — check live weather & download offline copy.`,
+        text: `Departure in ${daysUntil} day${daysUntil === 1 ? "" : "s"} — check live weather and save an offline copy.`,
       });
     }
 
@@ -69,34 +70,40 @@ export default function NotificationBell({ trip }: { trip: Trip }) {
     if (perm === "granted") {
       setPushEnabled(true);
       new Notification(`Roamly: ${trip.destination}`, {
-        body: alerts[0]?.text || "Real-time travel alerts enabled for your trip.",
+        body: alerts[0]?.text || "Travel alerts enabled for your trip.",
       });
     }
   }
 
   return (
     <div className="relative">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className="relative flex items-center gap-1 text-xs font-medium text-ocean-900/70 hover:text-ocean-900 p-2 rounded-lg hover:bg-sand-50 transition-colors"
-        title="Travel notifications"
-      >
-        <Bell size={16} />
-        {alerts.length > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-coral-500 text-white text-[10px] font-bold flex items-center justify-center">
-            {alerts.length}
-          </span>
-        )}
-      </button>
+      <Tooltip label="Alerts">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-label="Travel notifications"
+          className="relative w-9 h-9 rounded-full flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-surface transition-colors"
+        >
+          <Bell size={16} />
+          {alerts.length > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-accent text-white text-[10px] font-semibold flex items-center justify-center">
+              {alerts.length}
+            </span>
+          )}
+        </button>
+      </Tooltip>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-sand-200 z-[1200] overflow-hidden">
-          <div className="px-4 py-3 border-b border-sand-100 flex items-center justify-between">
-            <span className="text-xs font-bold text-ocean-900">Travel Alerts ({alerts.length})</span>
+        <div className="absolute right-0 mt-2 w-80 bg-canvas rounded-card shadow-float border border-line z-[1200] overflow-hidden">
+          <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+            <span className="text-xs font-semibold text-ink">
+              Travel alerts ({alerts.length})
+            </span>
             {!pushEnabled && (
               <button
+                type="button"
                 onClick={enableBrowserAlerts}
-                className="text-[11px] font-semibold text-teal-600 hover:underline"
+                className="text-[11px] font-medium text-accent hover:underline"
               >
                 Enable push
               </button>
@@ -104,24 +111,22 @@ export default function NotificationBell({ trip }: { trip: Trip }) {
           </div>
           <div className="max-h-72 overflow-y-auto p-3 space-y-2">
             {alerts.length === 0 ? (
-              <div className="py-4 text-center text-xs text-ocean-900/50 flex flex-col items-center gap-1">
-                <CheckCircle2 size={18} className="text-teal-500" />
-                All clear — no active alerts.
+              <div className="py-4 text-center text-xs text-ink-secondary flex flex-col items-center gap-1">
+                <CheckCircle2 size={18} className="text-status-live" />
+                <span>All clear — no active alerts.</span>
               </div>
             ) : (
               alerts.map((a) => (
                 <div
                   key={a.id}
-                  className={`p-2.5 rounded-xl text-xs flex items-start gap-2 ${
-                    a.level === "warn"
-                      ? "bg-amber-50 border border-amber-200 text-amber-900"
-                      : "bg-blue-50 border border-blue-200 text-blue-900"
+                  className={`p-2.5 rounded-[10px] text-xs flex items-start gap-2 ${
+                    a.level === "warn" ? "status-estimated" : "bg-surface border border-line text-ink"
                   }`}
                 >
                   {a.level === "warn" ? (
-                    <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                    <AlertTriangle size={14} className="shrink-0 mt-0.5" />
                   ) : (
-                    <CloudRain size={14} className="shrink-0 mt-0.5 text-blue-600" />
+                    <CloudRain size={14} className="shrink-0 mt-0.5 text-accent" />
                   )}
                   <span>{a.text}</span>
                 </div>

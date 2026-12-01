@@ -1,6 +1,11 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { TripCreateInput, Day, TravelPreferences } from "@/types";
-import { extractJsonObject, sanitizeActivityType, sanitizeCostStatus } from "./validate";
+import {
+  extractJsonObject,
+  sanitizeActivityType,
+  sanitizeCostStatus,
+  stripEmoji,
+} from "./validate";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
@@ -91,6 +96,7 @@ INSTRUCTIONS:
 5. Flag any activity that might have scheduling conflicts.
 6. Each activity must have lat/lng coordinates for mapping.
 7. Mark cost estimates as "estimated" (AI estimate) or "live" only if you are very confident.
+8. Do not use emoji anywhere in your response.
 
 Respond ONLY with valid JSON in this exact format:
 {
@@ -139,15 +145,15 @@ function normalizeAIOutput(parsed: { days?: unknown[] }, startDate: string, curr
       tripId: "",
       dayNumber: idx + 1,
       date: dateObj.toISOString(),
-      notes: (day.notes as string) || "",
+      notes: stripEmoji((day.notes as string) || ""),
       activities: Array.isArray(day.activities)
         ? (day.activities as Array<Record<string, unknown>>).map((act, actIdx) => ({
             id: `act-${idx + 1}-${actIdx + 1}`,
             dayId: `day-${idx + 1}`,
-            name: (act.name as string) || "Unknown Activity",
+            name: stripEmoji((act.name as string) || "Unknown Activity"),
             type: sanitizeActivityType(act.type),
-            description: (act.description as string) || "",
-            address: (act.address as string) || "",
+            description: stripEmoji((act.description as string) || ""),
+            address: stripEmoji((act.address as string) || ""),
             lat: typeof act.lat === "number" && Number.isFinite(act.lat) ? act.lat : undefined,
             lng: typeof act.lng === "number" && Number.isFinite(act.lng) ? act.lng : undefined,
             startTime: (act.startTime as string) || undefined,
@@ -168,7 +174,7 @@ function normalizeAIOutput(parsed: { days?: unknown[] }, startDate: string, curr
             externalUrl: (act.externalUrl as string) || undefined,
             rating: (act.rating as number) || undefined,
             sortOrder: actIdx,
-            notes: (act.notes as string) || "",
+            notes: stripEmoji((act.notes as string) || ""),
           }))
         : [],
     };

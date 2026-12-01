@@ -1,23 +1,26 @@
 "use client";
 
-import type { Trip, Activity, ActivityType, ActivityVoteSummary } from "@/types";
+import { useState } from "react";
+import type {
+  Trip,
+  Day,
+  Activity,
+  ActivityType,
+  ActivityVoteSummary,
+} from "@/types";
 import {
   formatShortDate,
-  activityTypeIcon,
-  statusLabel,
-  statusColor,
+  activityTypeLabel,
   cn,
   formatCurrency,
   getDayColor,
 } from "@/lib/utils";
+import { haversineMetres } from "@/lib/scheduling/optimizer";
 import {
   Pin,
   AlertTriangle,
-  ChevronDown,
-  ChevronUp,
   Trash2,
   Clock,
-  DollarSign,
   Pencil,
   Check,
   X,
@@ -25,9 +28,19 @@ import {
   Plus,
   ThumbsUp,
   ThumbsDown,
+  MapPin,
+  Utensils,
+  BedDouble,
+  Train,
+  Landmark,
+  Columns3,
+  List,
+  Footprints,
+  Car,
 } from "lucide-react";
-import { useState } from "react";
-import CostBreakdownPanel from "@/components/cost/CostBreakdownPanel";
+import { StatusBadge, Badge } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { Input, Select } from "@/components/ui/Input";
 
 interface Props {
   trip: Trip;
@@ -42,6 +55,24 @@ interface Props {
   onVote?: (activityId: string, vote: 1 | -1) => void;
 }
 
+function TypeIcon({ type, size = 15 }: { type: ActivityType | string; size?: number }) {
+  if (type === "restaurant") return <Utensils size={size} />;
+  if (type === "hotel") return <BedDouble size={size} />;
+  if (type === "transport") return <Train size={size} />;
+  if (type === "attraction") return <Landmark size={size} />;
+  return <MapPin size={size} />;
+}
+
+function computeTravelLeg(a: Activity, b: Activity): { km: string; mins: number; walk: boolean } | null {
+  if (a.lat == null || a.lng == null || b.lat == null || b.lng == null) return null;
+  const metres = haversineMetres(a.lat, a.lng, b.lat, b.lng);
+  const kmVal = metres / 1000;
+  const walk = metres < 1200;
+  const speedMps = walk ? 1.25 : 7.8;
+  const mins = Math.max(3, Math.round(metres / speedMps / 60));
+  return { km: kmVal.toFixed(1), mins, walk };
+}
+
 export default function ItineraryView({
   trip,
   activeDay,
@@ -54,22 +85,13 @@ export default function ItineraryView({
   votes = {},
   onVote,
 }: Props) {
-  const [showCost, setShowCost] = useState(false);
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [viewMode, setViewMode] = useState<"columns" | "list">("columns");
+  const [addingDayIdx, setAddingDayIdx] = useState<number | null>(null);
   const [newName, setNewName] = useState("");
   const [newType, setNewType] = useState<ActivityType>("attraction");
   const [newCost, setNewCost] = useState("");
-  const days = trip.days || [];
 
-  const totalActualSpent = days.reduce(
-    (sum, d) =>
-      sum +
-      d.activities.reduce(
-        (s, a) => s + (a.actualCost !== undefined ? a.actualCost * (trip.numTravelers || 1) : 0),
-        0,
-      ),
-    0,
-  );
+  const days = trip.days || [];
 
   function togglePin(dayIdx: number, actId: string) {
     const updatedDays = days.map((day, dIdx) => {
@@ -103,12 +125,12 @@ export default function ItineraryView({
     onTripUpdate({ ...trip, days: updatedDays });
   }
 
-  function handleAddActivity(e: React.FormEvent) {
+  function handleAddActivity(e: React.FormEvent, targetDayIdx: number) {
     e.preventDefault();
-    if (!newName.trim() || !days[activeDay]) return;
+    if (!newName.trim() || !days[targetDayIdx]) return;
     const newAct: Activity = {
       id: `act-${Date.now()}`,
-      dayId: days[activeDay].id,
+      dayId: days[targetDayIdx].id,
       name: newName.trim(),
       type: newType,
       cost: newCost ? Number(newCost) : 0,
@@ -119,202 +141,263 @@ export default function ItineraryView({
       hasConflict: false,
       isPinned: false,
       durationMins: 60,
-      sortOrder: days[activeDay].activities.length,
+      sortOrder: days[targetDayIdx].activities.length,
     };
     const updatedDays = days.map((d, idx) =>
-      idx === activeDay ? { ...d, activities: [...d.activities, newAct] } : d,
+      idx === targetDayIdx ? { ...d, activities: [...d.activities, newAct] } : d,
     );
     onTripUpdate({ ...trip, days: updatedDays });
     setNewName("");
     setNewCost("");
-    setShowAddForm(false);
+    setAddingDayIdx(null);
   }
 
-  const currentDay = days[activeDay];
-  const currentDaySpend = currentDay
-    ? currentDay.activities.reduce(
-        (s, a) => s + (a.actualCost ?? a.cost ?? 0) * (trip.numTravelers || 1),
-        0,
-      )
-    : 0;
-  const maxDailySpend = trip.preferences?.maxDailySpend;
-  const overDailyLimit = Boolean(maxDailySpend && currentDaySpend > maxDailySpend);
+  function renderDayColumn(day: Day, dIdx: number, isColumnMode: boolean) {
+    const daySpend = day.activities.reduce(
+      (s, a) => s + (a.actualCost ?? a.cost ?? 0) * (trip.numTravelers || 1),
+      0,
+    );
+    const maxDailySpend = trip.preferences?.maxDailySpend;
+    const overDailyLimit = Boolean(maxDailySpend && daySpend > maxDailySpend);
+    const isActive = dIdx === activeDay;
 
-  return (
-    <div className="flex flex-col h-full">
-      {/* Day tabs */}
-      <div className="flex gap-1 p-3 overflow-x-auto shrink-0 border-b border-sand-100 bg-sand-50">
-        {days.map((day, idx) => (
-          <button
-            key={day.id}
-            onClick={() => onDayChange(idx)}
-            className={cn(
-              "shrink-0 flex flex-col items-center px-3 py-2 rounded-lg text-xs font-semibold transition-all min-w-[52px]",
-              activeDay === idx
-                ? "text-white shadow-sm"
-                : "text-ocean-900/60 hover:bg-white hover:text-ocean-900",
-            )}
-            style={activeDay === idx ? { backgroundColor: getDayColor(idx) } : {}}
-          >
-            <span>Day {day.dayNumber}</span>
-            <span className="font-normal opacity-80 mt-0.5">
-              {formatShortDate(day.date).split(",")[0]}
-            </span>
-          </button>
-        ))}
-      </div>
-
-      {/* Cost breakdown toggle */}
-      <button
-        onClick={() => setShowCost(!showCost)}
-        className="flex items-center justify-between px-4 py-3 border-b border-sand-100 hover:bg-sand-50 transition-colors"
+    return (
+      <div
+        key={day.id}
+        onClick={() => onDayChange(dIdx)}
+        className={cn(
+          "flex flex-col rounded-card border bg-canvas transition-colors",
+          isColumnMode ? "w-[310px] sm:w-[330px] shrink-0 h-full" : "w-full",
+          isActive ? "border-ink/30" : "border-line",
+        )}
       >
-        <div className="flex items-center gap-2 flex-wrap">
-          <DollarSign size={16} className="text-teal-500" />
-          <span className="text-sm font-semibold text-ocean-900">
-            Est: {formatCurrency(trip.costBreakdown?.total || 0, trip.currency)}
-          </span>
-          {totalActualSpent > 0 && (
-            <span className="text-xs font-medium text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full">
-              Logged: {formatCurrency(totalActualSpent, trip.currency)}
+        {/* Column Header */}
+        <div className="px-4 py-3 border-b border-line flex items-center justify-between gap-2 bg-surface rounded-t-card">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0"
+              style={{ backgroundColor: getDayColor(dIdx) }}
+            />
+            <div className="truncate">
+              <div className="text-xs font-semibold text-ink">
+                Day {day.dayNumber} · {formatShortDate(day.date)}
+              </div>
+              <div className="text-[11px] text-ink-secondary">
+                {day.activities.length} stop{day.activities.length === 1 ? "" : "s"}
+              </div>
+            </div>
+          </div>
+          {daySpend > 0 && (
+            <span className="text-xs font-medium text-ink-secondary shrink-0">
+              {formatCurrency(daySpend, trip.currency)}
             </span>
           )}
-          <span className="text-xs text-ocean-900/40 font-normal">· Breakdown</span>
         </div>
-        {showCost ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-      </button>
 
-      {showCost && trip.costBreakdown && (
-        <CostBreakdownPanel
-          breakdown={trip.costBreakdown}
-          currency={trip.currency}
-          trip={trip}
-          onTripUpdate={onTripUpdate}
-        />
-      )}
+        {/* Daily limit warning */}
+        {overDailyLimit && maxDailySpend && (
+          <div className="mx-3 mt-3 p-2.5 rounded-[10px] status-estimated text-xs flex items-start gap-2">
+            <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+            <span>
+              Day spend ({formatCurrency(daySpend, trip.currency)}) exceeds your{" "}
+              {formatCurrency(maxDailySpend, trip.currency)} daily cap.
+            </span>
+          </div>
+        )}
 
-      {/* Daily limit warning */}
-      {overDailyLimit && maxDailySpend && (
-        <div className="mx-4 mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2 text-xs text-amber-800">
-          <AlertTriangle size={14} className="shrink-0 text-amber-600" />
-          <span>
-            Day {currentDay?.dayNumber} spend ({formatCurrency(currentDaySpend, trip.currency)}) exceeds your daily cap of{" "}
-            {formatCurrency(maxDailySpend, trip.currency)}.
-          </span>
-        </div>
-      )}
-
-      {/* Activities for active day */}
-      <div className="flex-1 overflow-y-auto">
-        {currentDay ? (
-          <div className="p-4">
-            <div className="flex items-center justify-between mb-4">
-              <div className="text-xs font-medium text-ocean-900/40 uppercase tracking-wide">
-                {formatShortDate(currentDay.date)} · {currentDay.activities.length} activities
-              </div>
-              {onReoptimise && currentDay.activities.length > 1 && (
-                <button
-                  onClick={onReoptimise}
-                  disabled={reoptimising}
-                  className="flex items-center gap-1 text-xs font-semibold text-teal-600 hover:text-teal-700 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 rounded-lg transition-colors disabled:opacity-50"
-                >
-                  <Sparkles size={12} />
-                  {reoptimising ? "Optimising…" : "Re-optimise route"}
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-3">
-              {currentDay.activities.map((act, idx) => (
+        {/* Activities */}
+        <div className={cn("p-3 space-y-2", isColumnMode && "flex-1 overflow-y-auto")}>
+          {day.activities.map((act, idx) => {
+            const nextAct = day.activities[idx + 1];
+            const leg = nextAct ? computeTravelLeg(act, nextAct) : null;
+            return (
+              <div key={act.id}>
                 <ActivityCard
-                  key={act.id}
                   act={act}
                   idx={idx}
-                  dayIdx={activeDay}
+                  dayIdx={dIdx}
                   isSelected={selectedActivityId === act.id}
-                  onSelect={onActivitySelect}
+                  onSelect={(id) => {
+                    onDayChange(dIdx);
+                    onActivitySelect(id);
+                  }}
                   onPin={togglePin}
                   onRemove={removeActivity}
                   onUpdate={updateActivity}
-                  dayColor={getDayColor(activeDay)}
+                  dayColor={getDayColor(dIdx)}
                   currency={trip.currency}
                   voteSummary={votes[act.id]}
                   onVote={onVote}
                 />
-              ))}
-            </div>
-
-            {currentDay.activities.length === 0 && (
-              <div className="py-10 text-center">
-                <p className="text-4xl mb-3">📅</p>
-                <p className="text-sm text-ocean-900/40">No activities for this day</p>
+                {leg && (
+                  <div className="flex items-center gap-2 py-1.5 pl-4 text-[11px] text-ink-muted">
+                    <div className="w-px h-3 bg-line ml-1.5" />
+                    {leg.walk ? <Footprints size={12} /> : <Car size={12} />}
+                    <span>
+                      {leg.mins} min · {leg.km} km
+                    </span>
+                  </div>
+                )}
               </div>
-            )}
+            );
+          })}
 
-            {/* Add activity inline */}
-            <div className="mt-4">
-              {!showAddForm ? (
-                <button
-                  onClick={() => setShowAddForm(true)}
-                  className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-dashed border-sand-300 text-xs font-semibold text-ocean-900/60 hover:border-coral-300 hover:text-coral-500 transition-colors"
-                >
-                  <Plus size={14} /> Add activity
-                </button>
-              ) : (
-                <form
-                  onSubmit={handleAddActivity}
-                  className="p-3 rounded-xl border border-sand-200 bg-sand-50 space-y-2"
-                >
-                  <input
-                    type="text"
-                    required
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="Activity or restaurant name…"
-                    className="w-full px-3 py-2 rounded-lg border border-sand-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-coral-300"
-                  />
-                  <div className="flex gap-2">
-                    <select
-                      value={newType}
-                      onChange={(e) => setNewType(e.target.value as ActivityType)}
-                      className="px-2 py-1.5 rounded-lg border border-sand-200 text-xs bg-white"
-                    >
-                      <option value="attraction">Attraction</option>
-                      <option value="restaurant">Restaurant</option>
-                      <option value="hotel">Hotel</option>
-                      <option value="transport">Transport</option>
-                      <option value="other">Other</option>
-                    </select>
-                    <input
-                      type="number"
-                      min="0"
-                      value={newCost}
-                      onChange={(e) => setNewCost(e.target.value)}
-                      placeholder={`Est. cost (${trip.currency})`}
-                      className="flex-1 px-2 py-1.5 rounded-lg border border-sand-200 text-xs bg-white"
-                    />
-                  </div>
-                  <div className="flex gap-2 justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setShowAddForm(false)}
-                      className="text-xs px-3 py-1.5 text-ocean-900/60 hover:text-ocean-900"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="text-xs font-semibold bg-coral-400 hover:bg-coral-500 text-white px-3 py-1.5 rounded-lg"
-                    >
-                      Add
-                    </button>
-                  </div>
-                </form>
-              )}
+          {day.activities.length === 0 && (
+            <div className="py-8 text-center text-xs text-ink-muted">
+              No activities scheduled for this day.
             </div>
+          )}
+        </div>
+
+        {/* Add to trip at bottom of column */}
+        <div className="p-3 border-t border-line">
+          {addingDayIdx !== dIdx ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDayChange(dIdx);
+                setAddingDayIdx(dIdx);
+              }}
+              className="w-full min-h-[40px] flex items-center justify-center gap-1.5 rounded-full border border-dashed border-line text-xs font-medium text-ink-secondary hover:border-ink/40 hover:text-ink transition-colors"
+            >
+              <Plus size={14} /> Add to trip
+            </button>
+          ) : (
+            <form
+              onSubmit={(e) => handleAddActivity(e, dIdx)}
+              onClick={(e) => e.stopPropagation()}
+              className="space-y-2"
+            >
+              <Input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Place or activity name"
+                className="min-h-[38px] text-xs"
+              />
+              <div className="flex gap-2">
+                <Select
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value as ActivityType)}
+                  className="min-h-[38px] text-xs flex-1"
+                >
+                  <option value="attraction">Activity</option>
+                  <option value="restaurant">Food</option>
+                  <option value="hotel">Stay</option>
+                  <option value="transport">Transit</option>
+                  <option value="other">Other</option>
+                </Select>
+                <Input
+                  type="number"
+                  min="0"
+                  value={newCost}
+                  onChange={(e) => setNewCost(e.target.value)}
+                  placeholder={trip.currency}
+                  className="min-h-[38px] text-xs w-24"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setAddingDayIdx(null)}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm">
+                  Add
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full bg-surface">
+      {/* Toolbar: Day pills + View toggle + Re-optimise */}
+      <div className="px-4 py-2.5 bg-canvas border-b border-line flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto py-0.5">
+          {days.map((day, idx) => (
+            <button
+              key={day.id}
+              type="button"
+              onClick={() => onDayChange(idx)}
+              className={cn(
+                "shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors min-h-[34px]",
+                activeDay === idx
+                  ? "bg-ink text-white"
+                  : "bg-surface text-ink-secondary hover:text-ink border border-line",
+              )}
+            >
+              Day {day.dayNumber}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="hidden lg:inline-flex items-center rounded-full border border-line bg-surface p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("columns")}
+              aria-label="Column view"
+              className={cn(
+                "px-2.5 py-1 rounded-full text-xs font-medium flex items-center gap-1",
+                viewMode === "columns" ? "bg-ink text-white" : "text-ink-secondary",
+              )}
+            >
+              <Columns3 size={13} /> Columns
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              aria-label="List view"
+              className={cn(
+                "px-2.5 py-1 rounded-full text-xs font-medium flex items-center gap-1",
+                viewMode === "list" ? "bg-ink text-white" : "text-ink-secondary",
+              )}
+            >
+              <List size={13} /> List
+            </button>
           </div>
+
+          {onReoptimise && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={onReoptimise}
+              disabled={reoptimising}
+            >
+              <Sparkles size={13} className="text-accent" />
+              {reoptimising ? "Optimising..." : "Re-optimise route"}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Desktop: Horizontal Day Columns OR Vertical List; Mobile: Vertical List for active day */}
+      <div className="flex-1 overflow-hidden">
+        {viewMode === "columns" ? (
+          <>
+            {/* Desktop horizontal scrolling day columns */}
+            <div className="hidden lg:flex h-full overflow-x-auto p-4 gap-4 items-stretch">
+              {days.map((day, dIdx) => renderDayColumn(day, dIdx, true))}
+            </div>
+            {/* Mobile vertical list for active day */}
+            <div className="lg:hidden h-full overflow-y-auto p-3 space-y-3">
+              {days[activeDay] && renderDayColumn(days[activeDay], activeDay, false)}
+            </div>
+          </>
         ) : (
-          <div className="p-8 text-center text-ocean-900/40 text-sm">No days yet</div>
+          <div className="h-full overflow-y-auto p-4 space-y-4">
+            {days.map((day, dIdx) => renderDayColumn(day, dIdx, false))}
+          </div>
         )}
       </div>
     </div>
@@ -375,153 +458,149 @@ function ActivityCard({
   return (
     <div
       id={`activity-${act.id}`}
-      className={cn(
-        "relative rounded-xl border transition-all duration-200 cursor-pointer",
-        isSelected
-          ? "border-coral-300 shadow-md bg-coral-50"
-          : "border-sand-200 hover:border-sand-300 hover:shadow-sm bg-white",
-        act.hasConflict ? "border-l-4 border-l-red-400" : "",
-      )}
-      style={isSelected ? { borderLeftColor: dayColor, borderLeftWidth: "4px" } : {}}
       onClick={() => !editing && onSelect(isSelected ? null : act.id)}
+      className={cn(
+        "rounded-card border p-3 transition-colors cursor-pointer bg-canvas",
+        isSelected ? "border-accent ring-1 ring-accent/20" : "border-line hover:border-ink/30",
+        act.hasConflict && "border-l-4 border-l-status-conflict",
+      )}
     >
-      {/* Top row */}
-      <div className="flex items-start gap-3 p-3">
-        <div
-          className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0 mt-0.5"
-          style={{ backgroundColor: dayColor }}
-        >
-          {idx + 1}
+      <div className="flex items-start gap-2.5">
+        {/* Neutral thumbnail placeholder with number badge */}
+        <div className="relative w-10 h-10 rounded-[8px] bg-surface border border-line flex items-center justify-center text-ink-secondary shrink-0">
+          <TypeIcon type={act.type} size={16} />
+          <span
+            className="absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full text-white text-[10px] font-semibold flex items-center justify-center border border-canvas"
+            style={{ backgroundColor: dayColor }}
+          >
+            {idx + 1}
+          </span>
         </div>
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-ocean-900 leading-tight truncate">
-                {activityTypeIcon(act.type)} {act.name}
-                {act.isPinned && <span className="ml-1.5 text-xs text-teal-600">📌</span>}
-              </p>
-              {act.startTime && (
-                <p className="text-xs text-ocean-900/50 mt-0.5 flex items-center gap-1">
-                  <Clock size={11} />
-                  {act.startTime}
-                  {act.endTime ? ` – ${act.endTime}` : ""}
-                  {act.durationMins && ` · ${act.durationMins}min`}
-                </p>
+          <div className="flex items-center justify-between gap-1.5 mb-0.5">
+            <span className="text-[11px] font-medium text-ink-muted">
+              {activityTypeLabel(act.type)}
+            </span>
+            <div className="flex items-center gap-1">
+              {act.isPinned && (
+                <Badge className="px-1.5 py-0 text-[10px] text-accent border-accent/30 bg-accent-soft">
+                  Pinned
+                </Badge>
               )}
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {act.actualCost !== undefined ? (
-                <span className="text-xs font-semibold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded">
-                  Paid: {formatCurrency(act.actualCost, currency)}
-                </span>
-              ) : (
-                act.cost !== undefined &&
-                act.cost > 0 && (
-                  <span className="text-xs font-semibold text-ocean-900">
-                    {formatCurrency(act.cost, currency)}
-                  </span>
-                )
-              )}
-              {act.costStatus && (
-                <span className={cn("text-xs px-1.5 py-0.5 rounded font-medium", statusColor(act.costStatus))}>
-                  {statusLabel(act.costStatus)}
-                </span>
-              )}
+              <StatusBadge status={act.costStatus} lastUpdated={act.lastUpdated} />
             </div>
           </div>
 
+          <p className="text-sm font-medium text-ink leading-snug truncate">{act.name}</p>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 mt-1.5 text-xs text-ink-secondary">
+            <span className="flex items-center gap-1">
+              <Clock size={11} />
+              {act.startTime || "--:--"}
+              {act.endTime ? ` – ${act.endTime}` : ""}
+              {act.durationMins ? ` (${act.durationMins}m)` : ""}
+            </span>
+            <span className="font-semibold text-ink">
+              {act.actualCost !== undefined
+                ? `Paid ${formatCurrency(act.actualCost, currency)}`
+                : act.cost
+                  ? formatCurrency(act.cost, currency)
+                  : "Free"}
+            </span>
+          </div>
+
           {act.hasConflict && (
-            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-red-600 bg-red-50 rounded-lg px-2 py-1">
-              <AlertTriangle size={12} />
-              {act.conflictMessage || "Schedule conflict detected"}
+            <div className="mt-2 p-2 rounded-[8px] status-conflict text-[11px] flex items-start gap-1.5">
+              <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+              <span>{act.conflictMessage || "Schedule conflict detected"}</span>
             </div>
           )}
         </div>
       </div>
 
-      {/* Expanded details */}
+      {/* Expanded details & actions */}
       {isSelected && !editing && (
-        <div className="px-3 pb-3 border-t border-sand-100 pt-2 mt-1">
+        <div className="mt-3 pt-2.5 border-t border-line space-y-2">
           {act.description && (
-            <p className="text-xs text-ocean-900/70 mb-2 leading-relaxed">{act.description}</p>
+            <p className="text-xs text-ink-secondary leading-relaxed">{act.description}</p>
           )}
-          {act.address && <p className="text-xs text-ocean-900/50 mb-2">📍 {act.address}</p>}
+          {act.address && (
+            <p className="text-xs text-ink-muted flex items-center gap-1">
+              <MapPin size={11} /> {act.address}
+            </p>
+          )}
           {act.notes && (
-            <p className="text-xs text-teal-700 bg-teal-50 rounded px-2 py-1 mb-2">💡 {act.notes}</p>
+            <p className="text-xs text-ink bg-surface border border-line rounded-[8px] px-2.5 py-1.5">
+              {act.notes}
+            </p>
           )}
-          {act.rating && <p className="text-xs text-ocean-900/60 mb-2">⭐ {act.rating}/5</p>}
           {act.costSource && (
-            <p className="text-xs text-ocean-900/40">
+            <p className="text-[11px] text-ink-muted">
               Source: {act.costSource} · {new Date(act.lastUpdated).toLocaleDateString()}
             </p>
           )}
 
-          <div className="flex flex-wrap gap-2 mt-3">
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onPin(dayIdx, act.id);
               }}
               className={cn(
-                "flex items-center gap-1 text-xs px-2 py-1 rounded-lg border transition-colors",
+                "inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border transition-colors min-h-[32px]",
                 act.isPinned
-                  ? "bg-teal-50 border-teal-200 text-teal-700"
-                  : "border-sand-200 text-ocean-900/50 hover:border-teal-200 hover:text-teal-600",
+                  ? "bg-accent-soft border-accent/40 text-accent"
+                  : "border-line text-ink-secondary hover:text-ink",
               )}
             >
               <Pin size={12} /> {act.isPinned ? "Pinned" : "Pin"}
             </button>
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setEditing(true);
               }}
-              className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-sand-200 text-ocean-900/60 hover:border-coral-300 hover:text-coral-600 transition-colors"
+              className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border border-line text-ink-secondary hover:text-ink transition-colors min-h-[32px]"
             >
-              <Pencil size={12} /> Edit / Log expense
+              <Pencil size={12} /> Edit
             </button>
             {onVote && (
               <>
                 <button
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     onVote(act.id, 1);
                   }}
-                  className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-sand-200 text-ocean-900/60 hover:border-teal-300 hover:text-teal-700 transition-colors"
-                  title="Vote up"
+                  aria-label="Upvote activity"
+                  className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full border border-line text-ink-secondary hover:text-ink min-h-[32px]"
                 >
                   <ThumbsUp size={12} /> {voteSummary?.upvotes || 0}
                 </button>
                 <button
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     onVote(act.id, -1);
                   }}
-                  className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-sand-200 text-ocean-900/60 hover:border-red-300 hover:text-red-600 transition-colors"
-                  title="Vote down"
+                  aria-label="Downvote activity"
+                  className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full border border-line text-ink-secondary hover:text-ink min-h-[32px]"
                 >
                   <ThumbsDown size={12} /> {voteSummary?.downvotes || 0}
                 </button>
               </>
             )}
-            {act.externalUrl && (
-              <a
-                href={act.externalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-sand-200 text-ocean-900/50 hover:border-coral-200 hover:text-coral-600 transition-colors"
-              >
-                Book →
-              </a>
-            )}
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 onRemove(dayIdx, act.id);
               }}
-              className="ml-auto flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-red-100 text-red-400 hover:bg-red-50 hover:border-red-200 transition-colors"
+              aria-label="Remove activity"
+              className="ml-auto inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full border border-line text-status-conflict hover:bg-status-conflict-bg transition-colors min-h-[32px]"
             >
               <Trash2 size={12} /> Remove
             </button>
@@ -534,68 +613,70 @@ function ActivityCard({
         <form
           onSubmit={saveEdit}
           onClick={(e) => e.stopPropagation()}
-          className="px-3 pb-3 border-t border-sand-100 pt-2 mt-1 space-y-2 bg-white rounded-b-xl"
+          className="mt-3 pt-2.5 border-t border-line space-y-2"
         >
-          <input
+          <Input
             type="text"
             value={editName}
             onChange={(e) => setEditName(e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded-lg border border-sand-200 text-xs"
+            className="min-h-[36px] text-xs"
             placeholder="Activity name"
           />
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="block text-[10px] text-ocean-900/50 mb-0.5">Start</label>
-              <input
+              <label className="block text-[10px] text-ink-muted mb-0.5">Start</label>
+              <Input
                 type="time"
                 value={editStart}
                 onChange={(e) => setEditStart(e.target.value)}
-                className="w-full px-2 py-1 rounded-lg border border-sand-200 text-xs"
+                className="min-h-[36px] text-xs px-2"
               />
             </div>
             <div>
-              <label className="block text-[10px] text-ocean-900/50 mb-0.5">Est. ({currency})</label>
-              <input
+              <label className="block text-[10px] text-ink-muted mb-0.5">
+                Est. ({currency})
+              </label>
+              <Input
                 type="number"
                 min="0"
                 value={editCost}
                 onChange={(e) => setEditCost(e.target.value)}
-                className="w-full px-2 py-1 rounded-lg border border-sand-200 text-xs"
+                className="min-h-[36px] text-xs px-2"
               />
             </div>
             <div>
-              <label className="block text-[10px] text-teal-700 mb-0.5">Actual ({currency})</label>
-              <input
+              <label className="block text-[10px] text-ink-muted mb-0.5">
+                Actual ({currency})
+              </label>
+              <Input
                 type="number"
                 min="0"
                 value={editActualCost}
                 onChange={(e) => setEditActualCost(e.target.value)}
                 placeholder="Spent"
-                className="w-full px-2 py-1 rounded-lg border border-teal-200 text-xs"
+                className="min-h-[36px] text-xs px-2"
               />
             </div>
           </div>
-          <input
+          <Input
             type="text"
             value={editNotes}
             onChange={(e) => setEditNotes(e.target.value)}
-            placeholder="Notes…"
-            className="w-full px-2.5 py-1.5 rounded-lg border border-sand-200 text-xs"
+            placeholder="Notes"
+            className="min-h-[36px] text-xs"
           />
           <div className="flex justify-end gap-2">
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={() => setEditing(false)}
-              className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border border-sand-200 text-ocean-900/60"
             >
               <X size={12} /> Cancel
-            </button>
-            <button
-              type="submit"
-              className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-teal-500 text-white"
-            >
+            </Button>
+            <Button type="submit" size="sm">
               <Check size={12} /> Save
-            </button>
+            </Button>
           </div>
         </form>
       )}

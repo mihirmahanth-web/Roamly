@@ -1,9 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, Star, MapPin, Plus, ExternalLink, BedDouble, Compass } from "lucide-react";
-import { formatCurrency, statusColor, statusLabel, cn } from "@/lib/utils";
+import { Star, MapPin, Plus, ExternalLink } from "lucide-react";
+import { formatCurrency } from "@/lib/utils";
 import type { AccommodationOption, DiscoveryPlace, Trip } from "@/types";
+import { Modal } from "@/components/ui/Modal";
+import { Card, Badge, StatusBadge } from "@/components/ui/Card";
+import { Tabs } from "@/components/ui/Tabs";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Input";
 
 interface Props {
   trip: Trip;
@@ -22,7 +27,12 @@ interface Props {
   onClose: () => void;
 }
 
-export default function DiscoveryModal({ trip, activeDayNumber, onAddPlace, onClose }: Props) {
+export default function DiscoveryModal({
+  trip,
+  activeDayNumber,
+  onAddPlace,
+  onClose,
+}: Props) {
   const [tab, setTab] = useState<"places" | "stays">("places");
   const [places, setPlaces] = useState<DiscoveryPlace[]>([]);
   const [stays, setStays] = useState<AccommodationOption[]>([]);
@@ -53,86 +63,72 @@ export default function DiscoveryModal({ trip, activeDayNumber, onAddPlace, onCl
   });
 
   return (
-    <div className="fixed inset-0 z-[1200] bg-ocean-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-sand-200 w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
-        <div className="px-6 py-4 border-b border-sand-100 flex items-center justify-between">
-          <div>
-            <h2 className="font-display text-xl font-bold text-ocean-900">
-              Explore {trip.destination}
-            </h2>
-            <p className="text-xs text-ocean-900/50">
-              Discover attractions, dining & compare stays · Adds directly to Day {activeDayNumber}
-            </p>
+    <Modal
+      title={`Explore ${trip.destination}`}
+      subtitle={`Add attractions, restaurants, or stays directly to Day ${activeDayNumber}`}
+      onClose={onClose}
+      maxWidth="max-w-4xl"
+    >
+      <div className="px-6 py-3 border-b border-line bg-surface flex flex-wrap items-center justify-between gap-3">
+        <Tabs
+          tabs={[
+            { id: "places", label: "Attractions & Dining" },
+            { id: "stays", label: "Compare Stays" },
+          ]}
+          active={tab}
+          onChange={setTab}
+        />
+
+        {tab === "stays" && (
+          <Select
+            value={sortBy}
+            onChange={(e) =>
+              setSortBy(e.target.value as "price" | "rating" | "distance")
+            }
+            className="min-h-[38px] text-xs"
+          >
+            <option value="rating">Top rated</option>
+            <option value="price">Lowest price</option>
+            <option value="distance">Nearest centre</option>
+          </Select>
+        )}
+      </div>
+
+      <div className="p-6">
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <Card key={i} className="p-4 h-36 animate-pulse bg-surface" />
+            ))}
           </div>
-          <button onClick={onClose} className="text-ocean-900/50 hover:text-ocean-900">
-            <X size={20} />
-          </button>
-        </div>
-
-        {/* Tabs */}
-        <div className="px-6 py-2.5 border-b border-sand-100 bg-sand-50 flex items-center justify-between gap-2">
-          <div className="flex gap-2">
-            <button
-              onClick={() => setTab("places")}
-              className={cn(
-                "flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors",
-                tab === "places" ? "bg-coral-400 text-white" : "bg-white text-ocean-900/70 border border-sand-200",
-              )}
-            >
-              <Compass size={14} /> Attractions & Dining
-            </button>
-            <button
-              onClick={() => setTab("stays")}
-              className={cn(
-                "flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors",
-                tab === "stays" ? "bg-coral-400 text-white" : "bg-white text-ocean-900/70 border border-sand-200",
-              )}
-            >
-              <BedDouble size={14} /> Compare Stays
-            </button>
-          </div>
-
-          {tab === "stays" && (
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "price" | "rating" | "distance")}
-              className="text-xs px-2.5 py-1.5 rounded-lg border border-sand-200 bg-white"
-            >
-              <option value="rating">Sort: Top Rated</option>
-              <option value="price">Sort: Lowest Price</option>
-              <option value="distance">Sort: Nearest Centre</option>
-            </select>
-          )}
-        </div>
-
-        <div className="p-6 overflow-y-auto">
-          {loading ? (
-            <div className="py-12 text-center text-sm text-ocean-900/50">
-              Discovering places in {trip.destination}…
-            </div>
-          ) : tab === "places" ? (
+        ) : tab === "places" ? (
+          places.length === 0 ? (
+            <Card className="p-8 text-center">
+              <p className="text-sm text-ink-secondary">
+                No recommendations found for this destination.
+              </p>
+            </Card>
+          ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {places.map((p) => (
-                <div
-                  key={p.id}
-                  className="rounded-xl border border-sand-200 p-4 flex flex-col justify-between hover:border-coral-300 transition-colors"
-                >
+                <Card key={p.id} className="p-4 flex flex-col justify-between">
                   <div>
-                    <div className="flex items-start justify-between gap-2 mb-1.5">
+                    <div className="flex items-start justify-between gap-2 mb-2">
                       <div>
-                        <span className="text-[10px] font-semibold uppercase tracking-wide text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full">
+                        <Badge className="capitalize mb-1.5">
                           {p.category} · {p.subCategory}
-                        </span>
-                        <h3 className="font-semibold text-sm text-ocean-900 mt-1">{p.name}</h3>
+                        </Badge>
+                        <h3 className="font-semibold text-sm text-ink">{p.name}</h3>
                       </div>
-                      <span className={cn("text-[11px] px-1.5 py-0.5 rounded", statusColor(p.status))}>
-                        {statusLabel(p.status)}
-                      </span>
+                      <StatusBadge status={p.status} />
                     </div>
-                    <p className="text-xs text-ocean-900/60 line-clamp-2 mb-2">{p.description}</p>
-                    <div className="flex items-center gap-3 text-xs text-ocean-900/60 mb-3">
-                      <span className="flex items-center gap-1 text-amber-600 font-semibold">
-                        <Star size={12} fill="currentColor" /> {p.rating} ({p.reviewCount})
+                    <p className="text-xs text-ink-secondary line-clamp-2 mb-3">
+                      {p.description}
+                    </p>
+                    <div className="flex items-center gap-3 text-xs text-ink-secondary mb-4">
+                      <span className="flex items-center gap-1 text-ink font-medium">
+                        <Star size={12} className="text-status-estimated" /> {p.rating} (
+                        {p.reviewCount})
                       </span>
                       <span>
                         Est. {formatCurrency(p.estimatedCost, p.currency)}
@@ -140,7 +136,11 @@ export default function DiscoveryModal({ trip, activeDayNumber, onAddPlace, onCl
                     </div>
                   </div>
 
-                  <button
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="w-full"
                     onClick={() =>
                       onAddPlace({
                         name: p.name,
@@ -153,78 +153,81 @@ export default function DiscoveryModal({ trip, activeDayNumber, onAddPlace, onCl
                         source: p.source,
                       })
                     }
-                    className="w-full flex items-center justify-center gap-1.5 bg-sand-100 hover:bg-coral-400 hover:text-white text-ocean-900 font-semibold text-xs py-2 rounded-lg transition-colors"
                   >
                     <Plus size={13} /> Add to Day {activeDayNumber}
-                  </button>
-                </div>
+                  </Button>
+                </Card>
               ))}
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {sortedStays.map((s) => (
-                <div
-                  key={s.id}
-                  className="rounded-xl border border-sand-200 p-4 flex flex-col justify-between hover:border-coral-300 transition-colors"
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide bg-ocean-900 text-white px-2 py-0.5 rounded-full">
-                        {s.type}
-                      </span>
-                      <span className={cn("text-[11px] px-1.5 py-0.5 rounded", statusColor(s.status))}>
-                        {statusLabel(s.status)}
-                      </span>
+          )
+        ) : sortedStays.length === 0 ? (
+          <Card className="p-8 text-center">
+            <p className="text-sm text-ink-secondary">
+              No accommodation options available for comparison.
+            </p>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {sortedStays.map((s) => (
+              <Card key={s.id} className="p-4 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <Badge className="capitalize">{s.type}</Badge>
+                    <StatusBadge status={s.status} />
+                  </div>
+                  <h3 className="font-semibold text-sm text-ink mb-1">{s.name}</h3>
+                  <div className="text-lg font-semibold text-ink mb-2">
+                    {formatCurrency(s.pricePerNight, s.currency)}{" "}
+                    <span className="text-xs font-normal text-ink-secondary">/ night</span>
+                  </div>
+                  <div className="text-xs text-ink-secondary space-y-1 mb-4">
+                    <div className="flex items-center gap-1 text-ink font-medium">
+                      <Star size={12} className="text-status-estimated" /> {s.rating} / 5
                     </div>
-                    <h3 className="font-semibold text-sm text-ocean-900 mb-1">{s.name}</h3>
-                    <div className="text-lg font-bold text-coral-500 mb-1">
-                      {formatCurrency(s.pricePerNight, s.currency)}{" "}
-                      <span className="text-xs font-normal text-ocean-900/50">/ night</span>
-                    </div>
-                    <div className="text-xs text-ocean-900/60 space-y-1 mb-3">
-                      <div className="flex items-center gap-1 text-amber-600 font-semibold">
-                        <Star size={12} fill="currentColor" /> {s.rating} / 5
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <MapPin size={12} /> {s.distanceKmFromCenter} km from centre
-                      </div>
+                    <div className="flex items-center gap-1">
+                      <MapPin size={12} /> {s.distanceKmFromCenter} km from centre
                     </div>
                   </div>
+                </div>
 
-                  <div className="space-y-1.5">
-                    <button
-                      onClick={() =>
-                        onAddPlace({
-                          name: s.name,
-                          type: "hotel",
-                          address: s.address,
-                          lat: s.lat,
-                          lng: s.lng,
-                          cost: s.pricePerNight,
-                          rating: s.rating,
-                          externalUrl: s.bookingUrl,
-                          source: s.source,
-                        })
-                      }
-                      className="w-full flex items-center justify-center gap-1.5 bg-sand-100 hover:bg-coral-400 hover:text-white text-ocean-900 font-semibold text-xs py-2 rounded-lg transition-colors"
-                    >
-                      <Plus size={13} /> Add stay to Day {activeDayNumber}
-                    </button>
+                <div className="space-y-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="w-full"
+                    onClick={() =>
+                      onAddPlace({
+                        name: s.name,
+                        type: "hotel",
+                        address: s.address,
+                        lat: s.lat,
+                        lng: s.lng,
+                        cost: s.pricePerNight,
+                        rating: s.rating,
+                        externalUrl: s.bookingUrl,
+                        source: s.source,
+                      })
+                    }
+                  >
+                    <Plus size={13} /> Add stay to Day {activeDayNumber}
+                  </Button>
+                  {s.bookingUrl && (
                     <a
                       href={s.bookingUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full flex items-center justify-center gap-1 text-[11px] text-ocean-900/60 hover:text-coral-500 py-1"
+                      className="w-full flex items-center justify-center gap-1 text-xs font-medium text-accent hover:text-accent-hover py-1"
                     >
-                      View on booking site <ExternalLink size={11} />
+                      View on provider <ExternalLink size={11} />
                     </a>
-                  </div>
+                  )}
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
+              </Card>
+            ))}
+          </div>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }

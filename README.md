@@ -1,4 +1,4 @@
-# Roamly 🌍✈️
+# Roamly
 
 An AI-powered travel planning platform that generates personalised, budget-aware itineraries with interactive maps — all in one place.
 
@@ -10,7 +10,7 @@ An AI-powered travel planning platform that generates personalised, budget-aware
 - **Interactive Map** — Leaflet/OpenStreetMap with day-colour-coded markers, route polylines, and bidirectional itinerary sync
 - **Cost Breakdown** — Full breakdown: transport, accommodation, local travel, sightseeing, food, contingency buffer
 - **Multi-currency** — 20+ currencies; all stored in USD, displayed in user's chosen currency
-- **Data Transparency** — Every price shows Live 🟢 / Estimated 🟡 / Unavailable 🔴 with source and timestamp
+- **Data Transparency** — Every price shows Live / Estimated / Unavailable with source and timestamp
 - **Shareable Links** — Read-only trip links viewable without an account
 - **Guest Mode** — Generate and view itineraries without signing up
 

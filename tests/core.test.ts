@@ -293,7 +293,7 @@ test("adjustItineraryForWeather swaps unpinned outdoor stops on rainy days and p
       date: "2026-12-01T00:00:00.000Z",
       weatherCode: 63,
       condition: "Rain",
-      emoji: "🌧️",
+      iconKey: "rain",
       tempMaxC: 19,
       tempMinC: 14,
       precipitationProb: 80,
