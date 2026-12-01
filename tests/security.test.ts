@@ -12,12 +12,18 @@ import {
 import { checkRateLimit } from "../lib/auth/rate-limit.ts";
 import { resolveCollaboratorPermissions } from "../lib/auth/role-permissions.ts";
 import {
+  CreateTripSchema,
+  hasForbiddenSecurityFields,
+  PatchTripSchema,
+} from "../lib/validation/trip-schema.ts";
+import {
   saveTrip,
   getTripSecurityRecord,
   getTripByShareToken,
   rotateTripShareToken,
   revokeTripShareToken,
   claimGuestTrip,
+  TripClaimConflictError,
   VersionConflictError,
   createUser,
   DuplicateUserError,
@@ -204,11 +210,15 @@ test("B4/B5/D1/D4: guest credential hashing, share rotation/revocation, vote tri
   assert.equal(await deleteExpense(guestTrip.id, exp.id), true);
   assert.equal(await deleteExpense(guestTrip.id, exp.id), false);
 
-  // Claim guest trip
-  const claimed = await claimGuestTrip(guestTrip.id, "user-owner-1");
+  // Claim guest trip (first succeeds, second concurrent claim fails with TripClaimConflictError)
+  const claimed = await claimGuestTrip(guestTrip.id, "user-owner-1", tokenHash);
   assert.equal(claimed?.userId, "user-owner-1");
   const afterClaim = await getTripSecurityRecord(guestTrip.id);
   assert.equal(afterClaim?.guestTokenHash, null);
+  await assert.rejects(
+    () => claimGuestTrip(guestTrip.id, "user-owner-2", tokenHash),
+    TripClaimConflictError,
+  );
   } finally {
     if (prevDbUrl !== undefined) {
       process.env.DATABASE_URL = prevDbUrl;
@@ -275,4 +285,43 @@ test("Share token expiration denies access after expiry", async () => {
       delete process.env.DATABASE_URL;
     }
   }
+});
+
+test("Nested trip validation rejects invalid activity fields and forbidden security keys", () => {
+  assert.equal(hasForbiddenSecurityFields({ guestTokenHash: "evil" }), true);
+  assert.equal(
+    hasForbiddenSecurityFields({
+      days: [{ dayNumber: 1, date: "2026-12-10", activities: [{ name: "X", userId: "evil" }] }],
+    }),
+    true,
+  );
+  assert.equal(hasForbiddenSecurityFields({ origin: "A", destination: "B" }), false);
+
+  const badCoord = CreateTripSchema.safeParse({
+    origin: "London",
+    destination: "Paris",
+    startDate: "2026-12-10",
+    endDate: "2026-12-11",
+    budget: 500,
+    days: [
+      {
+        dayNumber: 1,
+        date: "2026-12-10",
+        activities: [{ name: "Bad Lat", lat: 999, cost: -10 }],
+      },
+    ],
+  });
+  assert.equal(badCoord.success, false);
+
+  const validPatch = PatchTripSchema.safeParse({
+    title: "Updated",
+    days: [
+      {
+        dayNumber: 1,
+        date: "2026-12-10",
+        activities: [{ name: "Louvre", type: "attraction", cost: 20, isPinned: true, sortOrder: 0 }],
+      },
+    ],
+  });
+  assert.equal(validPatch.success, true);
 });

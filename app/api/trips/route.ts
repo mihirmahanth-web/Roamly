@@ -1,27 +1,9 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { listTrips, saveTrip } from "@/lib/db/store";
 import { getSessionUser } from "@/lib/auth/session";
 import { generateGuestCredential, setGuestTripCookie } from "@/lib/auth/authorize-trip";
 import { checkRateLimit, getClientIp } from "@/lib/auth/rate-limit";
-
-const CreateTripSchema = z.object({
-  title: z.string().min(1).max(160).optional(),
-  origin: z.string().min(1).max(160),
-  originLat: z.number().finite().min(-90).max(90).optional(),
-  originLng: z.number().finite().min(-180).max(180).optional(),
-  destination: z.string().min(1).max(160),
-  destLat: z.number().finite().min(-90).max(90).optional(),
-  destLng: z.number().finite().min(-180).max(180).optional(),
-  startDate: z.string().min(1).max(64),
-  endDate: z.string().min(1).max(64),
-  budget: z.number().finite().nonnegative().max(10_000_000),
-  currency: z.string().regex(/^[A-Z]{3}$/).default("USD"),
-  numTravelers: z.number().int().min(1).max(50).default(1),
-  preferences: z.record(z.string(), z.unknown()).optional(),
-  days: z.array(z.any()).max(31).optional(),
-  costBreakdown: z.record(z.string(), z.unknown()).optional(),
-});
+import { CreateTripSchema, hasForbiddenSecurityFields } from "@/lib/validation/trip-schema";
 
 export async function GET() {
   try {
@@ -58,6 +40,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
+  if (hasForbiddenSecurityFields(rawBody)) {
+    return NextResponse.json({ error: "Invalid trip payload" }, { status: 400 });
+  }
+
   const parsed = CreateTripSchema.safeParse(rawBody);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid trip payload" }, { status: 400 });
@@ -71,6 +57,7 @@ export async function POST(req: Request) {
       ...parsed.data,
       userId: sessionUser?.userId,
       guestTokenHash: guestCred ? guestCred.tokenHash : null,
+      days: parsed.data.days as never,
       costBreakdown: parsed.data.costBreakdown as never,
       preferences: parsed.data.preferences as never,
     });

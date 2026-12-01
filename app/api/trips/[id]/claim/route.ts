@@ -4,7 +4,11 @@ import { validate as isUuid } from "uuid";
 import { getSessionUser } from "@/lib/auth/session";
 import { verifyOpaqueToken } from "@/lib/auth/crypto";
 import { clearGuestTripCookie, guestCookieName } from "@/lib/auth/authorize-trip";
-import { claimGuestTrip, getTripSecurityRecord } from "@/lib/db/store";
+import {
+  claimGuestTrip,
+  getTripSecurityRecord,
+  TripClaimConflictError,
+} from "@/lib/db/store";
 import { appendChangeLog } from "@/lib/db/collab-store";
 
 /**
@@ -48,7 +52,7 @@ export async function POST(
       return NextResponse.json({ error: "Not authorised" }, { status: 403 });
     }
 
-    const claimed = await claimGuestTrip(id, sessionUser.userId);
+    const claimed = await claimGuestTrip(id, sessionUser.userId, record.guestTokenHash);
     if (!claimed) {
       return NextResponse.json({ error: "Trip not found" }, { status: 404 });
     }
@@ -58,6 +62,9 @@ export async function POST(
     clearGuestTripCookie(response, id);
     return response;
   } catch (err) {
+    if (err instanceof TripClaimConflictError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     console.error("[POST /api/trips/[id]/claim]", err);
     return NextResponse.json({ error: "Failed to claim trip" }, { status: 500 });
   }

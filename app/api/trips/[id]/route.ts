@@ -1,20 +1,8 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { deleteTrip, saveTrip, VersionConflictError } from "@/lib/db/store";
 import { appendChangeLog } from "@/lib/db/collab-store";
 import { authorizeTrip, clearGuestTripCookie } from "@/lib/auth/authorize-trip";
-
-const PatchTripSchema = z.object({
-  title: z.string().min(1).max(160).optional(),
-  budget: z.number().finite().nonnegative().max(10_000_000).optional(),
-  currency: z.string().regex(/^[A-Z]{3}$/).optional(),
-  numTravelers: z.number().int().min(1).max(50).optional(),
-  preferences: z.record(z.string(), z.unknown()).optional(),
-  days: z.array(z.any()).max(31).optional(),
-  costBreakdown: z.record(z.string(), z.unknown()).optional(),
-  expectedVersion: z.number().int().positive().optional(),
-  changeSummary: z.string().max(300).optional(),
-});
+import { hasForbiddenSecurityFields, PatchTripSchema } from "@/lib/validation/trip-schema";
 
 export async function GET(
   _req: Request,
@@ -40,6 +28,10 @@ export async function PATCH(
     rawBody = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  if (hasForbiddenSecurityFields(rawBody)) {
+    return NextResponse.json({ error: "Invalid update payload" }, { status: 400 });
   }
 
   const parsed = PatchTripSchema.safeParse(rawBody);

@@ -25,6 +25,13 @@ export interface TripSecurityRecord {
   shareExpiresAt: string | null;
 }
 
+export class TripClaimConflictError extends Error {
+  constructor() {
+    super("Trip has already been claimed");
+    this.name = "TripClaimConflictError";
+  }
+}
+
 export class DuplicateUserError extends Error {
   constructor() {
     super("An account with this email already exists");
@@ -592,17 +599,34 @@ export async function saveTrip(
   return trip;
 }
 
-export async function claimGuestTrip(tripId: string, userId: string): Promise<Trip | null> {
+export async function claimGuestTrip(
+  tripId: string,
+  userId: string,
+  expectedGuestTokenHash?: string,
+): Promise<Trip | null> {
   if (hasDatabase()) {
-    const updated = await prisma.trip.update({
-      where: { id: tripId },
+    const res = await prisma.trip.updateMany({
+      where: {
+        id: tripId,
+        userId: null,
+        guestTokenHash: expectedGuestTokenHash ?? { not: null },
+      },
       data: { userId, guestTokenHash: null },
-      include: { days: { include: { activities: true } }, costBreakdown: true },
     });
-    return mapPrismaTrip(updated);
+    if (res.count === 0) {
+      throw new TripClaimConflictError();
+    }
+    return getTripById(tripId);
   }
   const entry = memTrips.get(tripId);
   if (!entry) return null;
+  if (
+    entry.trip.userId !== undefined ||
+    !entry.guestTokenHash ||
+    (expectedGuestTokenHash && entry.guestTokenHash !== expectedGuestTokenHash)
+  ) {
+    throw new TripClaimConflictError();
+  }
   entry.trip = { ...entry.trip, userId };
   entry.guestTokenHash = null;
   return entry.trip;
