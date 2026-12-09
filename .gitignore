@@ -1,6 +1,26 @@
-node_modules
-.next
-dist
-*.env.local
-.env
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+build/
+dist/
+
+# Environment variables
+.env*
+!.env.local.example
+
+# Deployment
+.vercel/
+
+# TypeScript
 *.tsbuildinfo
+
+# Testing
+coverage/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
