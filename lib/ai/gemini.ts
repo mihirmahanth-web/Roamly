@@ -8,6 +8,39 @@ import {
 } from "./validate";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
+async function generateWithRetry(
+  model: ReturnType<typeof genAI.getGenerativeModel>,
+  prompt: string,
+  maxAttempts = 3,
+) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await model.generateContent(prompt);
+    } catch (error: unknown) {
+      const err = error as { status?: number; message?: string };
+
+      const status = err.status;
+      const retryable = [429, 500, 502, 503, 504].includes(status ?? 0);
+
+      if (!retryable || attempt === maxAttempts) {
+        throw error;
+      }
+
+      const delay = Math.min(1000 * 2 ** (attempt - 1), 4000);
+      const jitter = Math.floor(Math.random() * 500);
+
+      console.warn(
+        `[Gemini] Attempt ${attempt} failed (${status}). Retrying...`,
+      );
+
+      await new Promise(resolve =>
+        setTimeout(resolve, delay + jitter),
+      );
+    }
+  }
+
+  throw new Error("Gemini generation failed after retries");
+}
 
 export interface GenerateItineraryInput extends TripCreateInput {
   numDays: number;
@@ -41,7 +74,7 @@ export async function generateItinerary(input: GenerateItineraryInput): Promise<
     throw new Error("GEMINI_API_KEY is not configured in environment variables");
   }
 
-  const result = await model.generateContent(prompt);
+  const result = await generateWithRetry(model, prompt);
   const text = result.response.text();
 
   try {
